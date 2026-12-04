@@ -1,0 +1,6 @@
+{
+  "name": "Business Empire",
+  "description": "Build and scale a global business empire from a local lemonade stand to an international conglomerate.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

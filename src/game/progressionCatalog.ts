@@ -1,0 +1,448 @@
+import type {
+  AchievementDefinition,
+  ObjectiveDefinition,
+  PlayerRankDefinition,
+} from '../types/game';
+
+export const DAILY_CYCLE_MS = 24 * 60 * 60 * 1000;
+export const WEEKLY_CYCLE_MS = 7 * 24 * 60 * 60 * 1000;
+
+export const PLAYER_RANKS: readonly PlayerRankDefinition[] = [
+  {
+    rank: 1,
+    title: 'Venture Founder',
+    minXp: 0,
+    incomeBonusPct: 0,
+    rpPerSecBonus: 0,
+    perkSummary: 'Baseline executive privileges and starter capital access.',
+  },
+  {
+    rank: 2,
+    title: 'Small Business Owner',
+    minXp: 100,
+    incomeBonusPct: 3,
+    rpPerSecBonus: 0.15,
+    perkSummary: '+3% global income and +0.15 RP/sec lab throughput.',
+  },
+  {
+    rank: 3,
+    title: 'Commercial Operator',
+    minXp: 300,
+    incomeBonusPct: 6,
+    rpPerSecBonus: 0.3,
+    perkSummary: '+6% global income and +0.30 RP/sec lab throughput.',
+  },
+  {
+    rank: 4,
+    title: 'Regional Director',
+    minXp: 700,
+    incomeBonusPct: 9,
+    rpPerSecBonus: 0.45,
+    perkSummary: '+9% global income and +0.45 RP/sec lab throughput.',
+  },
+  {
+    rank: 5,
+    title: 'Enterprise Executive',
+    minXp: 1_400,
+    incomeBonusPct: 12,
+    rpPerSecBonus: 0.6,
+    perkSummary: '+12% global income and +0.60 RP/sec lab throughput.',
+  },
+  {
+    rank: 6,
+    title: 'Industrial Magnate',
+    minXp: 2_600,
+    incomeBonusPct: 15,
+    rpPerSecBonus: 0.75,
+    perkSummary: '+15% global income and +0.75 RP/sec lab throughput.',
+  },
+  {
+    rank: 7,
+    title: 'Capital Strategist',
+    minXp: 4_500,
+    incomeBonusPct: 18,
+    rpPerSecBonus: 0.9,
+    perkSummary: '+18% global income and +0.90 RP/sec lab throughput.',
+  },
+  {
+    rank: 8,
+    title: 'Multinational Chair',
+    minXp: 7_500,
+    incomeBonusPct: 21,
+    rpPerSecBonus: 1.05,
+    perkSummary: '+21% global income and +1.05 RP/sec lab throughput.',
+  },
+  {
+    rank: 9,
+    title: 'Global Conglomerate',
+    minXp: 12_000,
+    incomeBonusPct: 24,
+    rpPerSecBonus: 1.2,
+    perkSummary: '+24% global income and +1.20 RP/sec lab throughput.',
+  },
+  {
+    rank: 10,
+    title: 'Sovereign Tycoon',
+    minXp: 19_000,
+    incomeBonusPct: 27,
+    rpPerSecBonus: 1.35,
+    perkSummary: '+27% global income and +1.35 RP/sec lab throughput.',
+  },
+  {
+    rank: 11,
+    title: 'World Economy Architect',
+    minXp: 30_000,
+    incomeBonusPct: 30,
+    rpPerSecBonus: 1.5,
+    perkSummary: '+30% global income and +1.50 RP/sec lab throughput.',
+  },
+  {
+    rank: 12,
+    title: 'Empire Sovereign',
+    minXp: 48_000,
+    incomeBonusPct: 35,
+    rpPerSecBonus: 2.0,
+    perkSummary: '+35% global income and +2.00 RP/sec maximum rank authority.',
+  },
+] as const;
+
+export const ACHIEVEMENTS: readonly AchievementDefinition[] = [
+  {
+    id: 'ach_clicks_50',
+    name: 'Hands-On Operator',
+    description: 'Complete 50 manual revenue clicks.',
+    category: 'Empire',
+    metric: 'total_clicks',
+    target: 50,
+    rewardCash: 250,
+    rewardXp: 80,
+    rewardRp: 10,
+  },
+  {
+    id: 'ach_clicks_500',
+    name: 'Relentless Hustle',
+    description: 'Complete 500 manual revenue clicks.',
+    category: 'Empire',
+    metric: 'total_clicks',
+    target: 500,
+    rewardCash: 3_500,
+    rewardXp: 250,
+    rewardRp: 25,
+  },
+  {
+    id: 'ach_earn_10k',
+    name: 'Five-Figure Revenue',
+    description: 'Reach $10,000 in lifetime earnings.',
+    category: 'Empire',
+    metric: 'lifetime_earnings',
+    target: 10_000,
+    rewardCash: 1_200,
+    rewardXp: 150,
+    rewardRp: 15,
+  },
+  {
+    id: 'ach_earn_1m',
+    name: 'Seven-Figure Syndicate',
+    description: 'Reach $1,000,000 in lifetime earnings.',
+    category: 'Empire',
+    metric: 'lifetime_earnings',
+    target: 1_000_000,
+    rewardCash: 45_000,
+    rewardXp: 800,
+    rewardRp: 60,
+  },
+  {
+    id: 'ach_units_25',
+    name: 'Portfolio Starter',
+    description: 'Own 25 total business units simultaneously.',
+    category: 'Operations',
+    metric: 'total_units',
+    target: 25,
+    rewardCash: 1_500,
+    rewardXp: 120,
+    rewardRp: 15,
+  },
+  {
+    id: 'ach_units_250',
+    name: 'Industrial Footprint',
+    description: 'Own 250 total business units simultaneously.',
+    category: 'Operations',
+    metric: 'total_units',
+    target: 250,
+    rewardCash: 18_000,
+    rewardXp: 420,
+    rewardRp: 40,
+  },
+  {
+    id: 'ach_biz_5',
+    name: 'Diversified Ventures',
+    description: 'Operate at least 5 distinct businesses.',
+    category: 'Operations',
+    metric: 'distinct_businesses',
+    target: 5,
+    rewardCash: 4_000,
+    rewardXp: 200,
+    rewardRp: 20,
+  },
+  {
+    id: 'ach_bank_25k',
+    name: 'Capital Reserve',
+    description: 'Hold $25,000 in Corporate Treasury bank savings.',
+    category: 'Operations',
+    metric: 'bank_balance',
+    target: 25_000,
+    rewardCash: 3_000,
+    rewardXp: 180,
+    rewardRp: 20,
+  },
+  {
+    id: 'ach_hr_3',
+    name: 'Executive Talent',
+    description: 'Employ 3 staff members across your departments.',
+    category: 'Operations',
+    metric: 'employees_hired',
+    target: 3,
+    rewardCash: 3_200,
+    rewardXp: 220,
+    rewardRp: 25,
+  },
+  {
+    id: 'ach_exec_3',
+    name: 'C-Suite Quorum',
+    description: 'Appoint 3 C-Suite executives simultaneously.',
+    category: 'Operations',
+    metric: 'executives_hired',
+    target: 3,
+    rewardCash: 16_000,
+    rewardXp: 500,
+    rewardRp: 45,
+  },
+  {
+    id: 'ach_markets_5',
+    name: 'Cross-Border Passport',
+    description: 'Enter 5 country markets worldwide.',
+    category: 'Global',
+    metric: 'markets_entered',
+    target: 5,
+    rewardCash: 12_000,
+    rewardXp: 400,
+    rewardRp: 40,
+  },
+  {
+    id: 'ach_branches_6',
+    name: 'Regional Supply Web',
+    description: 'Operate 6 active international branches.',
+    category: 'Global',
+    metric: 'branches_active',
+    target: 6,
+    rewardCash: 25_000,
+    rewardXp: 650,
+    rewardRp: 65,
+  },
+  {
+    id: 'ach_tech_3',
+    name: 'Patent Portfolio',
+    description: 'Complete 3 technologies in Research & Development.',
+    category: 'Innovation',
+    metric: 'research_unlocked',
+    target: 3,
+    rewardCash: 6_000,
+    rewardXp: 300,
+    rewardRp: 35,
+  },
+  {
+    id: 'ach_tech_12',
+    name: 'Deep Tech Vanguard',
+    description: 'Complete 12 technologies across the 6 R&D branches.',
+    category: 'Innovation',
+    metric: 'research_unlocked',
+    target: 12,
+    rewardCash: 90_000,
+    rewardXp: 1_200,
+    rewardRp: 120,
+  },
+  {
+    id: 'ach_prestige_1',
+    name: 'Corporate Rebirth',
+    description: 'Complete your first Prestige reset for permanent multipliers.',
+    category: 'Empire',
+    metric: 'prestige_count',
+    target: 1,
+    rewardCash: 10_000,
+    rewardXp: 1_500,
+    rewardRp: 80,
+  },
+] as const;
+
+export const CAREER_MISSIONS: readonly ObjectiveDefinition[] = [
+  {
+    id: 'mis_first_units',
+    cadence: 'mission',
+    name: 'Launch Flagship Stores',
+    description: 'Reach 10 total business units owned.',
+    metric: 'units_owned',
+    target: 10,
+    rewardCash: 500,
+    rewardXp: 100,
+    rewardRp: 12,
+  },
+  {
+    id: 'mis_bank_or_loan',
+    cadence: 'mission',
+    name: 'Establish Corporate Credit',
+    description: 'Hold $5,000+ in Treasury Bank or originate a corporate loan.',
+    metric: 'loans_or_bank',
+    target: 5_000,
+    rewardCash: 2_000,
+    rewardXp: 180,
+    rewardRp: 18,
+  },
+  {
+    id: 'mis_recruit_staff',
+    cadence: 'mission',
+    name: 'Build Leadership Bench',
+    description: 'Have at least 2 active employees on payroll.',
+    metric: 'employees_hired',
+    target: 2,
+    rewardCash: 2_500,
+    rewardXp: 220,
+    rewardRp: 22,
+  },
+  {
+    id: 'mis_first_tech',
+    cadence: 'mission',
+    name: 'Fund Breakthrough Lab',
+    description: 'Complete your first R&D technology node.',
+    metric: 'research_unlocked',
+    target: 1,
+    rewardCash: 3_500,
+    rewardXp: 250,
+    rewardRp: 25,
+  },
+  {
+    id: 'mis_international_branch',
+    cadence: 'mission',
+    name: 'International Launch',
+    description: 'Operate at least 2 active branches across global markets.',
+    metric: 'branches_active',
+    target: 2,
+    rewardCash: 8_000,
+    rewardXp: 360,
+    rewardRp: 35,
+  },
+  {
+    id: 'mis_expand_6_tech',
+    cadence: 'mission',
+    name: 'Cross-Discipline R&D',
+    description: 'Research 6 technologies across any branches.',
+    metric: 'research_unlocked',
+    target: 6,
+    rewardCash: 30_000,
+    rewardXp: 700,
+    rewardRp: 75,
+  },
+];
+
+export const DAILY_OBJECTIVES: readonly ObjectiveDefinition[] = [
+  {
+    id: 'daily_clicks_25',
+    cadence: 'daily',
+    name: 'Daily Deal Sprint',
+    description: 'Perform 25 manual revenue clicks in the current daily cycle.',
+    metric: 'clicks',
+    target: 25,
+    rewardCash: 800,
+    rewardXp: 120,
+    rewardRp: 15,
+  },
+  {
+    id: 'daily_earnings_5k',
+    cadence: 'daily',
+    name: 'Daily Cash Generation',
+    description: 'Generate $5,000 in new earnings during the current daily cycle.',
+    metric: 'earnings',
+    target: 5_000,
+    rewardCash: 1_500,
+    rewardXp: 180,
+    rewardRp: 20,
+  },
+  {
+    id: 'daily_units_10',
+    cadence: 'daily',
+    name: 'Daily Asset Expansion',
+    description: 'Add 10 net new business units during the current daily cycle.',
+    metric: 'units_owned',
+    target: 10,
+    rewardCash: 2_200,
+    rewardXp: 220,
+    rewardRp: 25,
+  },
+];
+
+export const WEEKLY_OBJECTIVES: readonly ObjectiveDefinition[] = [
+  {
+    id: 'weekly_earnings_50k',
+    cadence: 'weekly',
+    name: 'Weekly Revenue Mandate',
+    description: 'Generate $50,000 in cumulative cycle earnings this week.',
+    metric: 'earnings',
+    target: 50_000,
+    rewardCash: 12_000,
+    rewardXp: 650,
+    rewardRp: 65,
+  },
+  {
+    id: 'weekly_research_2',
+    cadence: 'weekly',
+    name: 'Weekly Patent Push',
+    description: 'Complete 2 additional research nodes this week.',
+    metric: 'research_unlocked',
+    target: 2,
+    rewardCash: 18_000,
+    rewardXp: 800,
+    rewardRp: 85,
+  },
+  {
+    id: 'weekly_branches_2',
+    cadence: 'weekly',
+    name: 'Weekly Global Footprint',
+    description: 'Open 2 new international branches this week.',
+    metric: 'branches_active',
+    target: 2,
+    rewardCash: 24_000,
+    rewardXp: 950,
+    rewardRp: 90,
+  },
+];
+
+export const ALL_OBJECTIVES: readonly ObjectiveDefinition[] = [
+  ...CAREER_MISSIONS,
+  ...DAILY_OBJECTIVES,
+  ...WEEKLY_OBJECTIVES,
+];
+
+export function getObjectiveById(id: string): ObjectiveDefinition | undefined {
+  return ALL_OBJECTIVES.find((o) => o.id === id);
+}
+
+export function getAchievementById(id: string): AchievementDefinition | undefined {
+  return ACHIEVEMENTS.find((a) => a.id === id);
+}
+
+export function getRankForXp(xp: number): PlayerRankDefinition {
+  const safeXp = Number.isFinite(xp) && xp > 0 ? xp : 0;
+  let current = PLAYER_RANKS[0];
+  for (const rankDef of PLAYER_RANKS) {
+    if (safeXp >= rankDef.minXp) {
+      current = rankDef;
+    } else {
+      break;
+    }
+  }
+  return current;
+}
+
+export function getNextRankForXp(xp: number): PlayerRankDefinition | null {
+  const cur = getRankForXp(xp);
+  return PLAYER_RANKS.find((r) => r.rank === cur.rank + 1) ?? null;
+}

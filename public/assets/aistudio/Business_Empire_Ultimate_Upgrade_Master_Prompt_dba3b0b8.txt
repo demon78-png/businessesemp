@@ -1,0 +1,382 @@
+BUSINESS EMPIRE — ULTIMATE UPGRADE MASTER PROMPT
+Implementation-ready development instructions
+
+PROJECT GOAL
+Upgrade the existing Business Empire game, using the user's original business-empire.html as the starting project. Preserve the identity and working gameplay of the original game while progressively transforming it into a polished, premium-quality, responsive business tycoon game for mobile and desktop.
+
+The requested scope is ULTIMATE.
+Graphics: PREMIUM.
+Platforms: MOBILE + DESKTOP.
+Required feature areas:
+- Finance and advanced economy
+- Expanded businesses and industries
+- Employees and management
+- Global expansion and international markets
+- Progression, achievements and prestige
+- AI competitors
+- Research and technology
+- Multiplayer
+
+IMPORTANT EXECUTION RULE
+Do not attempt to build the entire game in one uncontrolled rewrite. Work milestone by milestone. Start with MILESTONE 1 ONLY. Inspect the existing project, make a backup, repair the current game, run tests, and report the results. Do not begin Milestone 2 until Milestone 1 is stable and the user approves or explicitly asks you to continue.
+
+SOURCE-PROJECT RULES
+1. Inspect the complete existing business-empire.html and all related project files before editing.
+2. Treat the existing game as the source of truth for its current features and data structures.
+3. Preserve existing gameplay and recognizable content unless a change is required to fix a bug or implement the approved upgrade.
+4. Do not delete working features just to simplify the implementation.
+5. Make a backup before major changes.
+6. Do not claim that a feature works unless you have implemented and tested it.
+7. If the project is only a single HTML file, keep it runnable during the first repair milestone. Introduce a framework only when the project can be migrated safely.
+8. If a requested feature requires a backend, explain the required setup and never pretend a backend is configured when it is not.
+9. Keep secrets, service-role keys, and private credentials out of frontend code and source control.
+10. Use clear, maintainable code and document important decisions.
+
+CURRENT GAMEPLAY TO PRESERVE
+Preserve and repair the original game's existing:
+- Clicking-based earning
+- Automatic business income
+- Original nine businesses
+- Global upgrades
+- Managers
+- Prestige
+- Offline earnings
+- Particle effects and feedback
+- Local saving and reset functionality
+
+MILESTONE 1 — REPAIR THE EXISTING GAME AND ESTABLISH A SAFE FOUNDATION
+This is the only milestone to execute initially.
+
+A. Inspect and document
+- Read the complete source.
+- Identify the app entry points, state model, UI rendering, save/load logic, business data, upgrades, managers, prestige, and offline earnings.
+- List confirmed bugs separately from possible improvements.
+- Create a backup of the original project before editing.
+
+B. Fix confirmed source problems
+- Fix the duplicate `const psBiz` declaration in the updateUI loop so the script parses and runs.
+- Correct the erroneous assignment in `game.businesses[id = b.id]`; use the intended business lookup without mutating the `id` variable.
+- Correct manager initialization: managers must be associated with the correct business IDs, not upgrade IDs.
+- Implement meaningful manager behavior so an assigned manager actually automates or improves the relevant business according to the game's rules. Avoid giving managers arbitrary effects that are not shown to the player.
+- Implement actual tab/page switching. The current navigation must not merely change active styling while leaving the same content visible.
+- Make the Stats tab functional and show real values calculated from game state.
+- Add a visible, working way to open the prestige interface.
+- Correct prestige eligibility and reward calculations. Do not award prestige points before the actual requirement is met. Clearly display the requirement and expected reward.
+- Fix Buy 10 affordability checks so the UI checks the total cost of the requested quantity, not merely the price of one unit. Keep purchase validation in the game logic as well as the UI.
+- Prevent the full business and upgrade DOM from being rebuilt on every animation frame. Update only values and components that actually changed.
+- Review save/load handling for invalid, missing, or outdated data.
+- Review offline earnings to prevent duplicate claims, negative elapsed time, invalid timestamps, and repeated rewards after reload. Preserve the existing offline earnings design unless a change is necessary for correctness.
+
+C. Save safety and migration
+- Preserve the current local save key `bizempire_v1` as a recognized legacy save.
+- Introduce a versioned save format, such as `business_empire_v2`, only after creating a backup.
+- Migrate existing cash, lifetime earnings, business ownership and levels, upgrades, prestige, click-related progress, and other valid progress.
+- Validate all loaded values and use safe defaults for missing or invalid fields.
+- Never silently overwrite a valid old save with a blank new save.
+- If migration fails, retain the original save and provide a clear recovery path.
+- Add a reset confirmation so progress cannot be erased accidentally.
+
+D. Milestone 1 testing
+Test and report:
+- The game loads without syntax errors.
+- Clicking earns the correct amount.
+- Automatic income continues correctly.
+- Each original business can be purchased and upgraded.
+- Buy 1 and Buy 10 work, including insufficient-funds cases.
+- Managers are assigned to the intended business and have a measurable effect.
+- Navigation switches to the correct content.
+- Statistics reflect actual game state.
+- Prestige cannot be claimed before requirements are met and works after they are met.
+- Save and reload preserve progress.
+- Legacy save migration preserves valid progress.
+- Offline earnings are granted once, within the intended cap and multiplier.
+- Reset requires confirmation and behaves correctly.
+- The layout remains usable on a narrow mobile screen and a desktop screen.
+
+Do not move on if critical bugs remain. Summarize changed files, tests performed, test results, known limitations, and the next recommended task.
+
+MILESTONE 2 — COMPLETE BUSINESS SYSTEM
+After Milestone 1 is stable:
+- Expand the catalog to 108 initial businesses across 10 industries:
+  * Food and hospitality: 12
+  * Real estate: 12
+  * Technology: 12
+  * Manufacturing: 12
+  * Transportation: 10
+  * Finance: 10
+  * Entertainment: 10
+  * Retail: 10
+  * Healthcare: 10
+  * Energy: 10
+- Give every business a balanced cost, revenue, expenses, unlock requirements, industry, description, upgrade path, and progression role.
+- Support ownership, levels, expansion, reputation, operational costs, staff assignment, upgrades, reports, shutdown, and sale.
+- Add quantity buying: 1, 10, 25, 100, MAX, and custom quantity.
+- Show purchase totals, expected income changes, and affordability before confirming.
+- Ensure all purchases are validated by the game engine.
+
+MILESTONE 3 — ADVANCED FINANCE AND ECONOMY
+Implement a coherent fictional in-game economy:
+- Cash, bank balance, assets, liabilities, net worth, revenue, expenses, profit, and cash flow.
+- Transaction ledger with clear transaction categories.
+- Loans with principal, interest, repayment schedule, and clear consequences.
+- Investments with understandable risk/reward and transparent outcomes.
+- Taxes, dividends, inflation, changing demand, economic booms and recessions.
+- Financial reports, charts, time ranges, and business-level breakdowns.
+- Prevent impossible or exploitable transactions and use consistent numeric precision.
+- Clearly label all values as in-game currency; do not connect to real money or real financial accounts.
+
+MILESTONE 4 — EMPLOYEES AND MANAGEMENT
+Add employee hiring and management:
+- Roles and departments such as executive management, finance, operations, technology, marketing, sales, and research.
+- Example executive roles: CEO, CFO, COO, CTO, and CMO.
+- Employee attributes: skills, experience, salary, morale, productivity, and training.
+- Hiring, firing, promotion, training, assignment, transfer, and performance review.
+- Managers should automate only the activities described in the UI and should have measurable, balanced effects.
+- Salary and morale must affect the economy in a visible and understandable way.
+- Avoid making employees purely decorative.
+
+MILESTONE 5 — GLOBAL EXPANSION
+- Add an initial system of 20 fictionalized or accurately represented country markets.
+- Each market should have distinct demand, operating costs, taxes, growth, and expansion requirements.
+- Allow players to open branches and expand businesses internationally.
+- Display market conditions and regional performance.
+- Keep the system respectful and avoid stereotypes.
+- Clearly explain market modifiers and ensure the economy remains balanced.
+
+MILESTONE 6 — RESEARCH AND PROGRESSION
+Research:
+- Create six research branches: automation, finance, AI, manufacturing, marketing, and global operations.
+- Add research points, prerequisites, costs, unlocks, and visible effects.
+- Research effects must be applied by the simulation, not merely shown in menus.
+
+Progression:
+- Add XP, player ranks, achievements, missions, daily and weekly objectives, and prestige.
+- Add meaningful unlocks and rewards.
+- Make prestige a deliberate reset/rebirth system with a clear preview of what is retained and what resets.
+- Never erase progress without confirmation.
+
+MILESTONE 7 — AI COMPETITORS
+- Add independent AI-run competitor companies.
+- Provide five difficulty levels.
+- Competitors should expand, hire, research, adjust prices, compete for market share, and occasionally acquire businesses according to understandable rules.
+- Their actions must be simulated consistently and efficiently.
+- Show competitor profiles, market share, rankings, and activity summaries.
+- Avoid hidden unfair advantages; make difficulty differences explainable.
+
+MILESTONE 8 — MULTIPLAYER
+Use a secure backend design. Recommended architecture:
+- Frontend: React + TypeScript + Vite, if the existing project is ready for a safe migration.
+- Styling: CSS or a consistent component styling system.
+- Icons: Lucide.
+- Charts: Recharts or an equivalent maintained chart library.
+- Backend: Supabase Auth, PostgreSQL, Realtime, and Edge Functions, or an equivalent secure service.
+- Local/offline data: IndexedDB where appropriate.
+- Hosting: Vercel or Netlify, with a PWA-capable build.
+
+Multiplayer features:
+- Player accounts and profiles.
+- Friends and invitations.
+- Leaderboards.
+- Time-limited events.
+- Alliances or teams.
+- Shared competitions and rankings.
+- Server-validated important game actions.
+- Conflict-safe save updates and anti-cheat checks.
+
+Security requirements:
+- Enable row-level security on private player data.
+- Never expose privileged backend keys in browser code.
+- Validate purchases, rewards, trades, and leaderboard submissions on the server.
+- Add rate limiting and audit logging where appropriate.
+- Provide account data export and deletion flows.
+- Do not trust client-submitted currency, inventory, or progression values.
+- Do not claim multiplayer is live until the backend is configured, deployed, and tested.
+
+Suggested database entities:
+- profiles
+- game_saves
+- wallets
+- transactions
+- business_catalog
+- player_businesses
+- business_upgrades
+- employees
+- departments
+- countries
+- player_branches
+- research_catalog
+- player_research
+- competitors
+- competitor_businesses
+- achievements
+- player_achievements
+- missions
+- player_missions
+- multiplayer_events
+- leaderboard_entries
+- friendships
+- alliances
+
+MILESTONE 9 — PREMIUM GRAPHICS, UX AND PERFORMANCE
+Visual direction:
+- Premium, minimalist, futuristic business-management interface.
+- Deep navy/dark foundation with restrained blue, gold, and emerald accents.
+- Clear typography, strong hierarchy, consistent spacing, polished cards, charts, and status indicators.
+- Subtle transitions and responsive feedback; avoid excessive animation.
+- High-quality business icons and illustrations where they improve comprehension.
+- Consistent empty, loading, success, error, and confirmation states.
+- Responsive layouts designed for both touchscreens and desktop mouse/keyboard use.
+- Accessible contrast, readable text, keyboard navigation, and clear focus indicators.
+
+Navigation/pages:
+- Dashboard
+- Businesses
+- Finance
+- Employees
+- Global Markets
+- Research
+- Competitors
+- Progression
+- Multiplayer
+- Analytics
+- Settings
+
+Performance:
+- Do not render the whole interface every simulation tick.
+- Separate simulation updates from UI rendering.
+- Use efficient state updates and memoization where appropriate.
+- Lazy-load large pages and paginate long catalogs.
+- Avoid unnecessary intervals, listeners, and memory leaks.
+- Keep the game responsive on mid-range Android devices and ordinary desktop hardware.
+- Test with throttled CPU/network conditions where possible.
+
+MILESTONE 10 — FINAL QA AND RELEASE
+- Test core game logic and economy formulas.
+- Test save migration, recovery, and offline earnings.
+- Test purchases, upgrades, employees, research, global expansion, competitors, and prestige.
+- Test multiplayer security and simultaneous updates.
+- Test Android Chrome and Firefox, and desktop Chrome, Edge, and Firefox.
+- Test narrow mobile, tablet, and desktop breakpoints.
+- Test interrupted/slow networks and reconnect behavior.
+- Check accessibility, performance, console errors, and broken navigation.
+- Prepare production build, environment variable documentation, deployment steps, and rollback instructions.
+- Do not claim a release is complete until the production build and deployment have actually been verified.
+
+TECHNICAL DESIGN GUIDANCE
+Use a deterministic game simulation with a clear source of truth for player state. Keep economy calculations in tested functions rather than scattering formulas throughout UI components.
+
+Suggested TypeScript data models:
+
+BusinessDefinition:
+- id: string
+- name: string
+- industry: string
+- description: string
+- baseCost: number
+- baseRevenuePerSecond: number
+- baseOperatingCostPerSecond: number
+- unlockRequirements: structured requirements
+- upgradeDefinitions: structured upgrade list
+
+PlayerBusiness:
+- businessId: string
+- owned: boolean
+- quantity: number
+- level: number
+- assignedEmployeeIds: string[]
+- upgrades: structured upgrade state
+- reputation: number
+- regionId: string | null
+
+Transaction:
+- id: string
+- type: string
+- amount: number
+- timestamp: number
+- description: string
+- relatedEntityId: string | null
+
+Core formulas should be centralized, documented, and tested. At minimum define:
+- Gross revenue
+- Operating expenses
+- Net profit
+- Net worth
+- Return on investment
+- Purchase cost for quantity
+- Offline earnings
+- Manager productivity effects
+- Research modifiers
+- Market modifiers
+
+Do not copy formulas blindly from this prompt if they conflict with the existing game's established balance. Propose and document a balanced formula, then use it consistently across the simulation and UI.
+
+PROJECT STRUCTURE
+If migrating to a modular app, use a maintainable structure similar to:
+
+public/
+  assets/
+src/
+  app/
+  components/
+  pages/
+  game/
+    engine/
+    economy/
+    progression/
+    simulation/
+    offline/
+    balancing/
+  data/
+  services/
+  hooks/
+  styles/
+  types/
+  utils/
+supabase/
+  migrations/
+  functions/
+  seed.sql
+tests/
+
+Adapt the structure to the existing project and tooling. Do not create empty folders or placeholder features merely to match this example.
+
+DELIVERY REQUIREMENTS FOR EVERY MILESTONE
+At the end of each milestone:
+1. List exactly what was implemented.
+2. List files created, modified, and removed.
+3. Explain any architectural changes.
+4. Report tests actually run and their results.
+5. Identify unresolved bugs and limitations.
+6. Explain how to run the project.
+7. State whether the milestone is complete or blocked.
+8. Wait for approval before starting the next milestone.
+
+FIRST ACTION — DO THIS NOW
+Start with Milestone 1 only:
+- Inspect the existing business-empire.html and project structure.
+- Make a safe backup.
+- Reproduce and fix the confirmed bugs.
+- Preserve all existing working gameplay.
+- Implement the minimum foundation needed for reliable future upgrades.
+- Run the Milestone 1 tests.
+- Report results honestly.
+Do not start Milestones 2–10 yet.
+
+
+VISUAL REFERENCE ASSETS — USE THE INCLUDED IMAGES
+The ZIP package includes three visual reference images in the `reference_images/` folder:
+1. `business-empire-main-ui-reference.png`
+2. `business-empire-feature-board-reference.png`
+3. `business-empire-dashboard-and-pages-reference.png`
+
+How to use these images:
+- Inspect all three reference images before designing or changing the game's interface.
+- Use them as visual direction for a premium, futuristic business tycoon game: dark navy/black surfaces, refined gold accents, controlled neon blue/green highlights, clear typography, polished cards, readable charts, and a strong business-empire identity.
+- Use the images to understand possible layouts for the dashboard, business management, finance, employees, research, global expansion, competitors, multiplayer, progression/prestige, settings, and mobile screens.
+- Treat these as inspiration and layout references, not exact screenshots to reproduce pixel-for-pixel. Improve clarity, consistency, usability, accessibility, and responsive behavior where needed.
+- Do not copy incorrect figures, fake player names, rankings, country statistics, or sample values shown in the pictures. All displayed values must come from the actual game state.
+- Do not create nonfunctional buttons just because a button appears in a reference image. Every visible control must perform a real action or be clearly marked as unavailable/coming later.
+- Do not let the reference images override the existing game's working mechanics, the milestone order, or the confirmed bug-fix requirements.
+- During Milestone 1, prioritize repairing the existing game and its functionality. Apply only safe visual improvements that do not delay or destabilize the repairs.
+- Use the mobile mockups as guidance for a genuinely responsive touch-first layout, not as a separate mobile-only game.
+- If the AI coding environment supports image attachments, open or attach the three image files as visual references while working. If it cannot inspect images from the project folder, explain that limitation rather than pretending to have seen them.
