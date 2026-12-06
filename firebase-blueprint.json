@@ -1,0 +1,543 @@
+{
+  "entities": {
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Owner-managed non-PII player persona and game summary metadata.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the profile owner."
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique handle displayed to other players."
+        },
+        "usernameLower": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_\\-]+$",
+          "description": "Lowercase normalized username key."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "description": "Player display name."
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "description": "Player corporation name."
+        },
+        "allianceId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "description": "Active cooperative alliance document ID or empty string."
+        },
+        "allianceTag": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 5,
+          "description": "Active alliance ticker tag or empty string."
+        },
+        "online": {
+          "type": "boolean",
+          "description": "Whether the player is actively online."
+        },
+        "lastActiveAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest heartbeat or activity."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "usernameLower",
+        "displayName",
+        "companyName",
+        "allianceId",
+        "allianceTag",
+        "online",
+        "lastActiveAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Strictly owner-only isolated PII document containing account email.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "Verified account email isolated from public collections."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "CloudEmpireSave": {
+      "title": "CloudEmpireSave",
+      "description": "Monotonically versioned native Firestore cloud save snapshot of a player's Business Empire.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID owning this cloud save."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Strictly incrementing save revision to guard against stale-device overwrites."
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "GameState storage schema version (2)."
+        },
+        "clientSavedAt": {
+          "type": "number",
+          "description": "Epoch milliseconds of client save timestamp."
+        },
+        "summary": {
+          "type": "object",
+          "description": "Indexed financial and progression metrics extracted from sanitized GameState."
+        },
+        "state": {
+          "type": "object",
+          "description": "Native structured GameState object (all 108 businesses, finance, HR, global markets, research, progression, competitors, prestige)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "revision",
+        "schemaVersion",
+        "clientSavedAt",
+        "summary",
+        "state",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UsernameClaim": {
+      "title": "UsernameClaim",
+      "description": "Unique lowercase username reservation mapped to a player UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "usernameLower": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "username", "usernameLower", "createdAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII seasonal league standing indexed for bounded leaderboard queries.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "league": {
+          "type": "string",
+          "enum": ["bronze", "silver", "gold", "platinum", "diamond"]
+        },
+        "netWorth": {
+          "type": "number"
+        },
+        "incomePerSec": {
+          "type": "number"
+        },
+        "businessesOwned": {
+          "type": "integer"
+        },
+        "prestigePoints": {
+          "type": "integer"
+        },
+        "allianceTag": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 5
+        },
+        "online": {
+          "type": "boolean"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "companyName",
+        "league",
+        "netWorth",
+        "incomePerSec",
+        "businessesOwned",
+        "prestigePoints",
+        "allianceTag",
+        "online",
+        "isPublic",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "Participant-scoped friend invitation and accepted friendship link.",
+      "type": "object",
+      "properties": {
+        "fromUserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "toUserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromUsername": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24
+        },
+        "toUsername": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "fromUserId",
+        "toUserId",
+        "fromUsername",
+        "toUsername",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Alliance": {
+      "title": "Alliance",
+      "description": "Cooperative player alliance metadata.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 5,
+          "pattern": "^[A-Z0-9]{2,5}$"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "leaderUserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberCount": {
+          "type": "integer"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "name",
+        "tag",
+        "description",
+        "leaderUserId",
+        "memberCount",
+        "isPublic",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AllianceMember": {
+      "title": "AllianceMember",
+      "description": "Membership record gating access to alliance roster and messages.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "allianceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24
+        },
+        "role": {
+          "type": "string",
+          "enum": ["leader", "member"]
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "allianceId", "username", "role", "joinedAt"]
+    },
+    "AllianceMessage": {
+      "title": "AllianceMessage",
+      "description": "Real-time alliance chat message scoped to members.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "allianceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "allianceId", "username", "text", "createdAt"]
+    },
+    "CompetitiveEvent": {
+      "title": "CompetitiveEvent",
+      "description": "Read-only competitive seasonal event definition.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "targetTotal": {
+          "type": "number"
+        }
+      },
+      "required": ["title", "active", "targetTotal"]
+    },
+    "EventParticipation": {
+      "title": "EventParticipation",
+      "description": "User's participation record for a competitive event.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24
+        },
+        "score": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "username", "score", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Owner-only non-PII user profile metadata."
+    },
+    "/users/{userId}/private/info": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Owner-only isolated PII document (email)."
+    },
+    "/users/{userId}/saves/empire": {
+      "schema": { "$ref": "#/entities/CloudEmpireSave" },
+      "description": "Owner-only monotonically versioned Cloud Firestore GameState save."
+    },
+    "/usernames/{usernameLower}": {
+      "schema": { "$ref": "#/entities/UsernameClaim" },
+      "description": "Unique lowercase username reservation mapped to UID."
+    },
+    "/leaderboardEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public verified non-PII seasonal leaderboard records."
+    },
+    "/friendRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/FriendRequest" },
+      "description": "Participant-scoped friend invitations and accepted connections."
+    },
+    "/alliances/{allianceId}": {
+      "schema": { "$ref": "#/entities/Alliance" },
+      "description": "Cooperative alliances directory."
+    },
+    "/alliances/{allianceId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/AllianceMember" },
+      "description": "Member records gating alliance subcollections."
+    },
+    "/alliances/{allianceId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/AllianceMessage" },
+      "description": "Member-only real-time alliance chat channel."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/CompetitiveEvent" },
+      "description": "Read-only competitive global events."
+    },
+    "/events/{eventId}/entries/{userId}": {
+      "schema": { "$ref": "#/entities/EventParticipation" },
+      "description": "Owner-scoped competitive event entries."
+    }
+  }
+}

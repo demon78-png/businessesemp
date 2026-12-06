@@ -213,6 +213,89 @@ export const PRICING_STANCE_CONFIG: Record<
   },
 };
 
+export const STRATEGIC_MA_TARGETS: readonly import('../types/game').AcquisitionTargetDefinition[] = [
+  {
+    id: 'ma_northstar_freight',
+    name: 'Northstar Freight Systems',
+    sector: 'Transportation & Cold Chain',
+    description: 'Regional automated logistics and port haulage fleet cutting unit transit delays.',
+    valuation: 25_000,
+    revenueBonusPct: 5,
+    xpReward: 120,
+    rpReward: 10,
+  },
+  {
+    id: 'ma_solstice_cloud',
+    name: 'Solstice Cloud Foundry',
+    sector: 'Technology & Compute',
+    description: 'Enterprise bare-metal hosting and telemetry clusters boosting operational uptime.',
+    valuation: 85_000,
+    revenueBonusPct: 6,
+    xpReward: 180,
+    rpReward: 18,
+  },
+  {
+    id: 'ma_crestline_retail',
+    name: 'Crestline Retail Supply',
+    sector: 'Retail & Distribution',
+    description: 'Wholesale procurement network expanding retail shelf distribution and pricing power.',
+    valuation: 220_000,
+    revenueBonusPct: 7,
+    xpReward: 260,
+    rpReward: 24,
+  },
+  {
+    id: 'ma_vanguard_tooling',
+    name: 'Vanguard Precision Tooling',
+    sector: 'Industrial Manufacturing',
+    description: 'CNC robotics supplier lowering factory bottlenecks across heavy manufacturing.',
+    valuation: 650_000,
+    revenueBonusPct: 8,
+    xpReward: 380,
+    rpReward: 35,
+  },
+  {
+    id: 'ma_cobalt_bio',
+    name: 'Cobalt BioDiagnostics',
+    sector: 'Healthcare & Life Sciences',
+    description: 'Automated diagnostic lab chain with high-margin patent licensing streams.',
+    valuation: 1_800_000,
+    revenueBonusPct: 9,
+    xpReward: 550,
+    rpReward: 50,
+  },
+  {
+    id: 'ma_helios_microgrid',
+    name: 'Helios Microgrid Corp',
+    sector: 'Clean Energy & Utilities',
+    description: 'Commercial battery storage and solar PPA portfolio stabilizing energy overhead.',
+    valuation: 4_500_000,
+    revenueBonusPct: 10,
+    xpReward: 800,
+    rpReward: 75,
+  },
+  {
+    id: 'ma_silveroak_reit',
+    name: 'Silveroak Commercial REIT',
+    sector: 'Commercial Real Estate',
+    description: 'Prime metro logistics hubs and flagship retail properties across major capitals.',
+    valuation: 12_000_000,
+    revenueBonusPct: 12,
+    xpReward: 1_200,
+    rpReward: 110,
+  },
+  {
+    id: 'ma_orbital_edge',
+    name: 'Orbital Edge Compute',
+    sector: 'Aerospace & Cloud Infra',
+    description: 'Low-latency global backbone connecting financial trading and sovereign data centers.',
+    valuation: 30_000_000,
+    revenueBonusPct: 15,
+    xpReward: 2_000,
+    rpReward: 180,
+  },
+] as const;
+
 export function getCompetitorDifficultyConfig(
   id: CompetitorDifficultyId
 ): CompetitorDifficultyConfig {
@@ -225,4 +308,10 @@ export function getCompetitorProfileById(
   id: string
 ): CompetitorProfileDefinition | undefined {
   return COMPETITOR_PROFILES.find((p) => p.id === id);
+}
+
+export function getStrategicMaTargetById(
+  id: string
+): import('../types/game').AcquisitionTargetDefinition | undefined {
+  return STRATEGIC_MA_TARGETS.find((t) => t.id === id);
 }

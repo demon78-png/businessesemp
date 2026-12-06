@@ -1,0 +1,220 @@
+BUSINESS EMPIRE — FIREBASE BACKEND INTEGRATION MASTER PROMPT
+
+PROJECT
+
+Business Empire — Existing React + TypeScript + Vite business simulation game.
+
+PRIMARY OBJECTIVE
+
+Integrate Google Firebase into the existing Business Empire project to provide a secure, scalable, reliable cloud backend.
+
+This is an upgrade to the existing game, NOT a rebuild.
+
+1. STRICT PRESERVATION RULES
+
+Before making changes:
+
+1. Inspect the entire existing project.
+2. Understand its architecture and existing systems.
+3. Preserve all completed Milestones 1–4.
+4. Preserve existing game mechanics, UI, graphics and progression.
+5. Do not remove or replace existing features.
+6. Do not rebuild the application from scratch.
+7. Do not unnecessarily rewrite working components.
+8. Preserve "/public/assets/aistudio/" and all existing assets.
+9. Keep React, TypeScript and Vite.
+10. Work on a separate feature branch.
+
+2. FIREBASE SERVICES
+
+Integrate the following Firebase services:
+
+Firebase Authentication
+
+- Email and password registration.
+- Email verification.
+- Login and logout.
+- Password recovery.
+- Persistent sessions.
+- Guest gameplay with optional account linking.
+- Account profile management.
+
+Cloud Firestore
+
+- Cloud game saves.
+- Player profiles.
+- Player statistics.
+- Achievements.
+- Leaderboards.
+- Player progression.
+- Cloud synchronization.
+- Save versioning and migration.
+
+Firebase App Check
+
+- Protect supported backend resources.
+- Reject unauthorized requests where supported.
+
+Cloud Functions
+
+- Secure leaderboard submissions.
+- Server-side validation of competitive statistics.
+- Secure multiplayer operations when implemented.
+- Prevent clients from directly modifying trusted competitive results.
+
+3. CLOUD SAVE SYSTEM
+
+Implement:
+
+- Automatic cloud saving.
+- Manual save and load.
+- Multiple save slots.
+- Save timestamps.
+- Save version compatibility.
+- Conflict detection.
+- Cloud backup and restoration.
+- Offline-first gameplay.
+- Automatic synchronization when internet returns.
+
+IMPORTANT:
+Never overwrite a newer valid save with an older save.
+
+Preserve the existing offline earnings and anti-duplication protections.
+
+4. PLAYER ACCOUNTS
+
+Create player profiles containing:
+
+- Username.
+- Display name.
+- Account creation date.
+- Total net worth.
+- Total lifetime earnings.
+- Total businesses owned.
+- Prestige level.
+- Achievements.
+- Player statistics.
+
+Do not expose private account information publicly.
+
+5. GLOBAL LEADERBOARDS
+
+Implement:
+
+- Highest net worth.
+- Highest lifetime earnings.
+- Highest prestige.
+- Most businesses owned.
+- Highest achievements.
+- Weekly rankings.
+- Monthly rankings.
+- All-time rankings.
+
+Validate leaderboard submissions using trusted server-side logic.
+
+Never trust client-submitted wealth or achievement values without validation.
+
+6. SECURITY
+
+Implement proper Firestore Security Rules.
+
+Requirements:
+
+- Players can only modify their own private saves.
+- Players cannot edit another player's account.
+- Leaderboard records cannot be freely manipulated.
+- Validate data types and document sizes.
+- Protect privileged operations.
+- Never expose service account credentials.
+- Never place private API keys in frontend code.
+
+7. USER INTERFACE
+
+Add Firebase-powered interfaces while preserving the existing design.
+
+Create:
+
+- Login screen.
+- Registration screen.
+- Account settings.
+- Cloud save status indicator.
+- Cloud synchronization indicator.
+- Leaderboard screen.
+- Player profile.
+- Account recovery screen.
+
+Use the existing Business Empire visual identity.
+
+8. PERFORMANCE
+
+- Avoid unnecessary Firestore reads.
+- Use efficient queries and indexes.
+- Minimize database writes.
+- Cache appropriate data.
+- Handle connection failures gracefully.
+- Avoid blocking gameplay during synchronization.
+- Support mobile and desktop layouts.
+
+9. TESTING AND VERIFICATION
+
+Test all of the following:
+
+1. New account registration.
+2. Login and logout.
+3. Password recovery.
+4. Email verification.
+5. Cloud save creation.
+6. Cloud save restoration.
+7. Offline gameplay.
+8. Offline-to-online synchronization.
+9. Save conflict resolution.
+10. Multiple save slots.
+11. Firestore security restrictions.
+12. Leaderboard validation.
+13. Existing game functionality.
+14. Existing offline earnings protections.
+15. Production build.
+
+Use Firebase Emulator Suite where appropriate.
+
+Run existing tests and add new tests for Firebase functionality.
+
+10. REQUIRED DELIVERABLES
+
+Provide:
+
+- Firebase integration.
+- Updated TypeScript code.
+- Firestore data structure.
+- Firestore Security Rules.
+- Required Cloud Functions.
+- Firebase configuration instructions.
+- Environment variable example file.
+- Database indexes.
+- Tests and verification report.
+- Deployment instructions.
+
+11. COMPLETION RULE
+
+Do not claim Firebase integration is complete until the implementation has been tested.
+
+Report:
+
+- Files changed.
+- Features implemented.
+- Tests passed.
+- Tests failed.
+- Security verification.
+- Remaining configuration required from the project owner.
+
+12. MILESTONE CONTROL
+
+Implement Firebase integration as a separate milestone.
+
+Do not begin additional gameplay milestones or unrelated features.
+
+Stop after implementation and verification. Wait for approval before proceeding.
+
+FINAL OBJECTIVE:
+
+Transform Business Empire into a reliable cloud-connected business simulation game while preserving all existing features, progress, architecture and completed milestones.

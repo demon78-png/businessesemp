@@ -15,12 +15,15 @@ import {
   COMPETITOR_DIFFICULTIES,
   COMPETITOR_PROFILES,
   PRICING_STANCE_CONFIG,
+  STRATEGIC_MA_TARGETS,
   getCompetitorProfileById,
 } from '../game/competitorCatalog';
 import {
   calculateCompetitorAcquisitionCost,
   calculateCompetitorResearchCost,
   calculateMarketCompetitionSummary,
+  calculatePlayerMaBonus,
+  calculateRivalBuyoutCost,
   formatCurrency,
   formatRate,
 } from '../game/formulas';
@@ -35,9 +38,11 @@ interface CompetitorsViewProps {
   state: GameState;
   onSelectDifficulty: (difficulty: CompetitorDifficultyId, resetRivals?: boolean) => void;
   onSetPricingStance: (stance: PricingStance) => void;
+  onAcquireTarget: (targetId: string) => void;
+  onAcquireRival: (rivalId: string) => void;
 }
 
-type CompetitorsSubTab = 'rankings' | 'profiles' | 'activity';
+type CompetitorsSubTab = 'rankings' | 'profiles' | 'ma' | 'activity';
 type ActivityFilter = 'all' | CompetitorActionType;
 
 const BAR_COLORS: Record<string, string> = {
@@ -65,6 +70,8 @@ export function CompetitorsView({
   state,
   onSelectDifficulty,
   onSetPricingStance,
+  onAcquireTarget,
+  onAcquireRival,
 }: CompetitorsViewProps) {
   const [subTab, setSubTab] = useState<CompetitorsSubTab>('rankings');
   const [selectedRivalId, setSelectedRivalId] = useState<string>(COMPETITOR_PROFILES[0].id);
@@ -72,9 +79,14 @@ export function CompetitorsView({
   const [showRulesMatrix, setShowRulesMatrix] = useState(false);
 
   const summary = useMemo(() => calculateMarketCompetitionSummary(state), [state]);
+  const maBonus = useMemo(() => calculatePlayerMaBonus(state), [state]);
+  const acquiredTargetsSet = useMemo(
+    () => new Set(state.competitors.playerAcquiredTargets ?? []),
+    [state.competitors.playerAcquiredTargets]
+  );
   const currentDiff = summary.difficultyConfig;
   const leadingRival = useMemo(
-    () => summary.rankings.find((r) => !r.isPlayer) ?? summary.rankings[0],
+    () => summary.rankings.find((r) => !r.isPlayer && !r.acquiredByPlayer) ?? summary.rankings[0],
     [summary.rankings]
   );
 
@@ -102,21 +114,22 @@ export function CompetitorsView({
       {/* Header + Sub-Tab Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold text-white">AI Competitors</h1>
+          <h1 className="font-display text-2xl font-bold text-white">AI Competitors &amp; M&amp;A</h1>
           <p className="text-sm text-slate-400 mt-0.5">
-            Track rival conglomerates, market share, dynamic pricing, and corporate acquisitions
+            Track rival conglomerates, market share, dynamic pricing, and corporate buyouts
           </p>
         </div>
 
         <div
           role="tablist"
           aria-label="Competitor sections"
-          className="inline-flex items-center p-1 rounded-lg bg-[#0A1222] border border-slate-800/80 self-start sm:self-auto"
+          className="inline-flex items-center p-1 rounded-lg bg-[#0A1222] border border-slate-800/80 self-start sm:self-auto overflow-x-auto max-w-full"
         >
           {(
             [
-              { id: 'rankings', label: 'Rankings & Share' },
+              { id: 'rankings', label: 'Rankings' },
               { id: 'profiles', label: 'Profiles' },
+              { id: 'ma', label: 'M&A Desk' },
               { id: 'activity', label: 'Activity Feed' },
             ] as const
           ).map((tab) => (
@@ -414,6 +427,7 @@ export function CompetitorsView({
                     <th className="py-3 px-3 font-medium text-right">Staff</th>
                     <th className="py-3 px-3 font-medium text-right">R&D</th>
                     <th className="py-3 px-3 font-medium text-right">Markets</th>
+                    <th className="py-3 px-3 font-medium text-right">M&amp;A</th>
                     <th className="py-3 px-3 font-medium">Pricing</th>
                     <th className="py-3 px-3 font-medium text-right">Revenue / s</th>
                     <th className="py-3 px-3 font-medium text-right">Net Worth</th>
@@ -428,14 +442,23 @@ export function CompetitorsView({
                       className={
                         entry.isPlayer
                           ? 'bg-emerald-500/10 text-white'
-                          : 'hover:bg-slate-800/40 text-slate-200 cursor-pointer transition-colors'
+                          : entry.acquiredByPlayer
+                            ? 'bg-slate-900/40 text-slate-400 cursor-pointer'
+                            : 'hover:bg-slate-800/40 text-slate-200 cursor-pointer transition-colors'
                       }
                     >
                       <td className="py-3 px-4 font-mono-num font-bold text-amber-400">
-                        #{entry.rank}
+                        {entry.acquiredByPlayer ? 'ACQ' : `#${entry.rank}`}
                       </td>
                       <td className="py-3 px-4">
-                        <div className="font-semibold text-white">{entry.name}</div>
+                        <div className="font-semibold text-white flex items-center gap-2">
+                          <span>{entry.name}</span>
+                          {entry.acquiredByPlayer && (
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
+                              Acquired
+                            </span>
+                          )}
+                        </div>
                         <div className="text-[11px] text-slate-400">{entry.archetype}</div>
                       </td>
                       <td className="py-3 px-3 text-right font-mono-num">
@@ -449,6 +472,9 @@ export function CompetitorsView({
                       </td>
                       <td className="py-3 px-3 text-right font-mono-num">
                         {entry.marketsUnlocked} / 20
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono-num text-amber-300">
+                        {entry.acquisitions}
                       </td>
                       <td className="py-3 px-3 text-xs capitalize text-slate-300">
                         {entry.pricingStance}
@@ -642,7 +668,254 @@ export function CompetitorsView({
                 </ul>
               )}
             </div>
+
+            {/* Direct Buyout Control in Inspector */}
+            <div className="pt-3 border-t border-slate-800/80 space-y-2.5">
+              {selectedRival.acquiredByPlayer ? (
+                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300 font-semibold">
+                  Consolidated into Your Empire (+12% global revenue synergy)
+                </div>
+              ) : (
+                (() => {
+                  const buyoutCost = calculateRivalBuyoutCost(selectedRival);
+                  const worthOk =
+                    summary.playerEntry.netWorth + 1e-6 >=
+                    (selectedRankEntry?.netWorth ?? selectedRival.netWorth);
+                  const canAfford = worthOk && state.cash + 1e-6 >= buyoutCost;
+                  return (
+                    <>
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-slate-400">Conglomerate Buyout Valuation</span>
+                        <span className="font-mono-num font-bold text-amber-300">
+                          {formatCurrency(buyoutCost)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid={`inspector-buyout-${selectedRival.id}`}
+                        disabled={!canAfford}
+                        onClick={() => onAcquireRival(selectedRival.id)}
+                        className={`w-full min-h-[40px] px-4 py-2 rounded-lg text-xs font-bold transition-colors ${
+                          canAfford
+                            ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer'
+                            : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                        }`}
+                      >
+                        {!worthOk
+                          ? 'Surpass Rival Net Worth First'
+                          : state.cash + 1e-6 < buyoutCost
+                            ? `Need ${formatCurrency(buyoutCost)} Cash`
+                            : `Acquire ${selectedProfile.name} (+12% Rev)`}
+                      </button>
+                    </>
+                  );
+                })()
+              )}
+            </div>
           </aside>
+        </div>
+      )}
+
+      {/* SUB-TAB 3: M&A DESK (STRATEGIC TARGETS & RIVAL BUYOUTS) */}
+      {subTab === 'ma' && (
+        <div className="space-y-6" data-testid="competitors-ma-desk">
+          {/* M&A Synergy Banner */}
+          <section className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <p className="text-xs text-slate-400">Completed M&amp;A Deals</p>
+              <p
+                data-testid="ma-total-deals"
+                className="font-mono-num text-xl font-bold text-white mt-0.5"
+              >
+                {maBonus.totalAcquisitions} Deals
+              </p>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                {maBonus.targetCount} Targets · {maBonus.rivalCount} Conglomerates
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-400">Active M&amp;A Revenue Synergy</p>
+              <p
+                data-testid="ma-revenue-bonus"
+                className="font-mono-num text-xl font-bold text-emerald-400 mt-0.5"
+              >
+                +{maBonus.revenueBonusPct}% Global
+              </p>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Applies across all operating business units
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-400">Available Liquid Cash</p>
+              <p className="font-mono-num text-xl font-bold text-amber-400 mt-0.5">
+                {formatCurrency(state.cash)}
+              </p>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                M&amp;A assets valued at {formatCurrency(maBonus.estimatedMaAssetValue)}
+              </p>
+            </div>
+          </section>
+
+          {/* Strategic Corporate Targets */}
+          <section className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 space-y-4">
+            <div>
+              <h2 className="font-display text-lg font-semibold text-white">
+                Strategic Corporate Targets
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Acquire high-synergy mid-market specialists for permanent run-wide revenue multipliers, Corporate XP, and Research Points
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {STRATEGIC_MA_TARGETS.map((target) => {
+                const acquired = acquiredTargetsSet.has(target.id);
+                const canAfford = !acquired && state.cash + 1e-6 >= target.valuation;
+                return (
+                  <div
+                    key={target.id}
+                    data-testid={`ma-target-${target.id}`}
+                    className={`rounded-lg border p-4 flex flex-col justify-between gap-3 ${
+                      acquired
+                        ? 'border-emerald-500/35 bg-emerald-500/5'
+                        : 'border-slate-800 bg-[#0A1222]'
+                    }`}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-blue-400">
+                            {target.sector}
+                          </span>
+                          <h3 className="text-sm font-semibold text-white">{target.name}</h3>
+                        </div>
+                        <span className="font-mono-num text-xs font-bold text-emerald-400 shrink-0">
+                          +{target.revenueBonusPct}% Rev
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-400 leading-relaxed">
+                        {target.description}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/70">
+                      <div className="text-[11px] font-mono-num text-slate-300 space-x-2">
+                        <span className="text-amber-300 font-semibold">
+                          {formatCurrency(target.valuation)}
+                        </span>
+                        <span className="text-slate-600">·</span>
+                        <span>+{target.xpReward} XP</span>
+                        <span className="text-slate-600">·</span>
+                        <span className="text-blue-400">+{target.rpReward} RP</span>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid={`acquire-target-${target.id}`}
+                        disabled={!canAfford}
+                        onClick={() => onAcquireTarget(target.id)}
+                        className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                          acquired
+                            ? 'bg-emerald-500/15 text-emerald-400 cursor-default'
+                            : canAfford
+                              ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
+                              : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                        }`}
+                      >
+                        {acquired ? 'Acquired' : 'Acquire Target'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* AI Rival Conglomerate Buyouts */}
+          <section className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 space-y-4">
+            <div>
+              <h2 className="font-display text-lg font-semibold text-white">
+                AI Rival Conglomerate Buyouts
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Surpass a rival&apos;s Net Worth and fund their buyout price to absorb their market share and gain +12% global revenue synergy
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {state.competitors.rivals.map((rival) => {
+                const profile = getCompetitorProfileById(rival.id) ?? COMPETITOR_PROFILES[0];
+                const rankEntry = summary.rankings.find((r) => r.id === rival.id);
+                const buyoutCost = calculateRivalBuyoutCost(rival);
+                const acquired = Boolean(rival.acquiredByPlayer);
+                const rivalWorth = rankEntry?.netWorth ?? rival.netWorth;
+                const worthMet = summary.playerEntry.netWorth + 1e-6 >= rivalWorth;
+                const canBuy = !acquired && worthMet && state.cash + 1e-6 >= buyoutCost;
+
+                return (
+                  <div
+                    key={rival.id}
+                    data-testid={`ma-rival-${rival.id}`}
+                    className={`rounded-lg border p-4 flex flex-col justify-between gap-3 ${
+                      acquired
+                        ? 'border-emerald-500/35 bg-emerald-500/5'
+                        : 'border-slate-800 bg-[#0A1222]'
+                    }`}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="font-display text-sm font-bold text-white truncate">
+                            {profile.name}
+                          </h3>
+                          <p className="text-[11px] text-slate-400 truncate">
+                            {profile.archetype}
+                          </p>
+                        </div>
+                        <span className="font-mono-num text-xs font-bold text-amber-400 shrink-0">
+                          {acquired ? 'ACQ' : `#${rankEntry?.rank ?? '-'}`}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 pt-2 text-xs font-mono-num">
+                        <div>
+                          <span className="text-slate-500 font-sans">Rival Worth</span>
+                          <div className="text-slate-200">{formatCurrency(rivalWorth)}</div>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 font-sans">Buyout Price</span>
+                          <div className="text-amber-300 font-semibold">
+                            {acquired ? '—' : formatCurrency(buyoutCost)}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      data-testid={`acquire-rival-${rival.id}`}
+                      disabled={!canBuy}
+                      onClick={() => onAcquireRival(rival.id)}
+                      className={`w-full min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                        acquired
+                          ? 'bg-emerald-500/15 text-emerald-400 cursor-default'
+                          : canBuy
+                            ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer'
+                            : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                      }`}
+                    >
+                      {acquired
+                        ? 'Consolidated (+12% Rev)'
+                        : !worthMet
+                          ? 'Grow Net Worth First'
+                          : state.cash + 1e-6 < buyoutCost
+                            ? 'Insufficient Liquid Cash'
+                            : 'Launch Buyout (+12% Rev)'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
         </div>
       )}
 

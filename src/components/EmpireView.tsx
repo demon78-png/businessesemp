@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ArrowRight, Briefcase, Coins, Crown, FlaskConical, MousePointerClick, Swords, TrendingUp } from 'lucide-react';
+import { ArrowRight, Briefcase, Coins, Crown, FlaskConical, Globe, MousePointerClick, Swords, TrendingUp, UsersRound } from 'lucide-react';
 import {
   ORIGINAL_BUSINESSES,
   PRESTIGE_THRESHOLD,
@@ -16,7 +16,8 @@ import {
   getPrestigeMultiplier,
 } from '../game/formulas';
 import type { GameState, TabId } from '../types/game';
-import { BusinessIcon } from './BusinessIcon';
+import { BusinessIcon, getIndustryVisualStyle } from './BusinessIcon';
+import empireBannerImg from '../assets/images/empire_hq_banner_1796395419368.jpg';
 
 interface FloatingParticle {
   id: number;
@@ -34,13 +35,14 @@ interface EmpireViewProps {
 
 const MAX_PARTICLES = 14;
 
-export function EmpireView({
+export const EmpireView = React.memo(function EmpireView({
   state,
   onManualClick,
   onBuyBusiness,
   onNavigate,
 }: EmpireViewProps) {
   const [particles, setParticles] = useState<FloatingParticle[]>([]);
+  const [ripples, setRipples] = useState<{ id: number; x: number; y: number }[]>([]);
   const [heroImgError, setHeroImgError] = useState(false);
   const nextParticleId = useRef(1);
 
@@ -74,9 +76,11 @@ export function EmpireView({
       text: `+${formatCurrency(earned)}`,
     };
 
+    setRipples((prev) => [...prev.slice(-4), { id, x, y }]);
     setParticles((prev) => [...prev.slice(-(MAX_PARTICLES - 1)), newParticle]);
     window.setTimeout(() => {
       setParticles((prev) => prev.filter((p) => p.id !== id));
+      setRipples((prev) => prev.filter((r) => r.id !== id));
     }, 650);
   };
 
@@ -84,7 +88,7 @@ export function EmpireView({
   const quickBusinesses = ORIGINAL_BUSINESSES.slice(0, 4);
 
   return (
-    <div className="space-y-5 sm:space-y-6">
+    <div className="space-y-5 sm:space-y-6 animate-view-enter">
       {/* Hero Empire Overview Banner */}
       <section className="relative overflow-hidden rounded-xl border border-slate-800/80 bg-[#0D1628]">
         <div className="relative grid grid-cols-1 lg:grid-cols-12 items-stretch">
@@ -133,7 +137,7 @@ export function EmpireView({
           <div className="relative lg:col-span-5 h-24 sm:h-44 lg:h-auto lg:min-h-full overflow-hidden bg-slate-950">
             {!heroImgError ? (
               <img
-                src="/src/assets/images/empire_hq_banner_1796395419368.jpg"
+                src={empireBannerImg}
                 alt="Twilight corporate skyline of your business headquarters"
                 referrerPolicy="no-referrer"
                 onError={() => setHeroImgError(true)}
@@ -175,6 +179,15 @@ export function EmpireView({
             >
               <MousePointerClick className="w-6 h-6 shrink-0" aria-hidden="true" />
               <span>Collect Revenue (+{formatCurrency(clickValue)})</span>
+
+              {ripples.map((r) => (
+                <span
+                  key={`r-${r.id}`}
+                  aria-hidden="true"
+                  style={{ left: r.x, top: r.y }}
+                  className="pointer-events-none absolute w-16 h-16 rounded-full bg-white/30 animate-click-ripple"
+                />
+              ))}
 
               {particles.map((p) => (
                 <span
@@ -225,7 +238,7 @@ export function EmpireView({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-2 gap-2.5 pt-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-2">
             <button
               type="button"
               onClick={() => onNavigate('research')}
@@ -241,6 +254,22 @@ export function EmpireView({
             >
               <Swords className="w-4 h-4" aria-hidden="true" />
               <span>Competitors</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('multiplayer')}
+              className="px-3.5 py-2.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center gap-2"
+            >
+              <UsersRound className="w-4 h-4" aria-hidden="true" />
+              <span>Multiplayer</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('global')}
+              className="px-3.5 py-2.5 rounded-lg border border-indigo-500/40 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center gap-2"
+            >
+              <Globe className="w-4 h-4" aria-hidden="true" />
+              <span>Global</span>
             </button>
             <button
               type="button"
@@ -289,6 +318,7 @@ export function EmpireView({
             const bizIncome = calculateBusinessIncomePerSec(biz, state);
             const manager = getManagerForBusiness(biz.id);
             const managerHired = manager ? Boolean(state.managers[manager.id]) : false;
+            const style = getIndustryVisualStyle(biz.industryId);
 
             return (
               <div
@@ -296,7 +326,9 @@ export function EmpireView({
                 className="py-3.5 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
                 <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-10 h-10 rounded-lg bg-slate-800/90 border border-slate-700/60 flex items-center justify-center text-amber-400 shrink-0">
+                  <div
+                    className={`w-10 h-10 rounded-lg border flex items-center justify-center shrink-0 ${style.frameClass} ${style.iconClass}`}
+                  >
                     <BusinessIcon iconKey={biz.iconKey} className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
@@ -333,4 +365,4 @@ export function EmpireView({
       </section>
     </div>
   );
-}
+});

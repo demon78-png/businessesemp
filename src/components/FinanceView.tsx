@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Activity,
   ArrowDownLeft,
@@ -28,6 +28,7 @@ import {
   calculateInvestmentPortfolioValue,
   calculateNetCashFlowPerSec,
   calculateNetWorth,
+  calculatePlayerMaBonus,
   calculateResearchModifiers,
   calculateTotalAssets,
   calculateTotalGrossRevenuePerSec,
@@ -40,6 +41,7 @@ import {
   getBusinessFinancialReport,
 } from '../game/formulas';
 import type { FinancialSnapshot, GameState, TransactionCategory } from '../types/game';
+import financeBannerImg from '../assets/images/finance_treasury_vault_1796554197679.jpg';
 
 interface FinanceViewProps {
   state: GameState;
@@ -86,7 +88,8 @@ function matchesLedgerFilter(category: TransactionCategory, filter: LedgerFilter
       category === 'business_purchase' ||
       category === 'business_sale' ||
       category === 'business_upgrade' ||
-      category === 'manager_hire'
+      category === 'manager_hire' ||
+      category === 'corporate_ma'
     );
   }
   if (filter === 'global') return category === 'global_expansion';
@@ -97,7 +100,12 @@ function matchesLedgerFilter(category: TransactionCategory, filter: LedgerFilter
   if (filter === 'loans') return category === 'loan';
   if (filter === 'investments') return category === 'investment' || category === 'dividend';
   if (filter === 'hr') return category === 'hr_payroll' || category === 'manager_hire';
-  return category === 'tax' || category === 'prestige' || category === 'offline_claim';
+  return (
+    category === 'tax' ||
+    category === 'prestige' ||
+    category === 'offline_claim' ||
+    category === 'multiplayer_syndicate'
+  );
 }
 
 function formatCategoryLabel(category: TransactionCategory): string {
@@ -132,6 +140,10 @@ function formatCategoryLabel(category: TransactionCategory): string {
       return 'Prestige';
     case 'offline_claim':
       return 'Offline';
+    case 'multiplayer_syndicate':
+      return 'Multiplayer';
+    case 'corporate_ma':
+      return 'Corporate M&A';
     default:
       return category;
   }
@@ -352,6 +364,7 @@ export function FinanceView({
   const [chartMetric, setChartMetric] = useState<ChartMetric>('netWorth');
   const [bankAmountInput, setBankAmountInput] = useState<string>('100');
   const [ledgerFilter, setLedgerFilter] = useState<LedgerFilter>('all');
+  const [bannerImgError, setBannerImgError] = useState(false);
   const [loanPrincipals, setLoanPrincipals] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {};
     for (const offer of LOAN_OFFERS) {
@@ -376,6 +389,7 @@ export function FinanceView({
   const payrollPerSec = hrMods.payrollPerSec;
   const taxPerSec = calculateTotalTaxPerSec(state);
   const globalSummary = calculateGlobalExpansionSummary(state);
+  const maBonus = calculatePlayerMaBonus(state);
   const netProfit = calculateNetCashFlowPerSec(state);
   const effectiveBankYieldPct =
     state.finance.bankYieldRatePerMin *
@@ -423,43 +437,63 @@ export function FinanceView({
   const hasOverdueLoan = state.finance.loans.some((l) => l.missedPayments > 0);
 
   return (
-    <div className="space-y-6">
-      {/* Page Header & Sub-navigation */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-white">Corporate Finance</h1>
-          <p className="text-sm text-slate-400 mt-0.5">
-            Treasury banking, credit facilities, capital markets, taxes, and economic cycle reporting
-          </p>
-        </div>
+    <div className="space-y-6 animate-view-enter">
+      {/* Page Header Banner */}
+      <section className="relative overflow-hidden rounded-xl border border-slate-800/80 bg-[#0D1628]">
+        <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
+          <div className="relative z-10 lg:col-span-8 p-5 sm:p-6 flex flex-col justify-between gap-4">
+            <div>
+              <h1 className="font-display text-2xl font-bold text-white">Corporate Finance</h1>
+              <p className="text-sm text-slate-300 mt-1 max-w-2xl">
+                Treasury banking, credit facilities, capital markets, taxes, and economic cycle reporting
+              </p>
+            </div>
 
-        <div
-          role="tablist"
-          aria-label="Finance sections"
-          className="flex items-center gap-1 p-1 rounded-xl bg-[#0F192D] border border-slate-800/80 overflow-x-auto max-w-full"
-        >
-          {SUB_TABS.map((t) => {
-            const active = subTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                data-testid={`finance-tab-${t.id}`}
-                onClick={() => setSubTab(t.id)}
-                className={`px-3 sm:px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-                }`}
-              >
-                {t.label}
-              </button>
-            );
-          })}
+            <div
+              role="tablist"
+              aria-label="Finance sections"
+              className="flex items-center gap-1 p-1 rounded-xl bg-[#0A1222]/90 border border-slate-800/80 overflow-x-auto max-w-full self-start"
+            >
+              {SUB_TABS.map((t) => {
+                const active = subTab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-testid={`finance-tab-${t.id}`}
+                    onClick={() => setSubTab(t.id)}
+                    className={`px-3 sm:px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="relative lg:col-span-4 h-24 lg:h-auto lg:min-h-full overflow-hidden bg-slate-950">
+            {!bannerImgError ? (
+              <img
+                src={financeBannerImg}
+                alt="Architectural dark navy corporate treasury vault interior"
+                referrerPolicy="no-referrer"
+                onError={() => setBannerImgError(true)}
+                className="w-full h-full object-cover object-center"
+              />
+            ) : (
+              <div className="w-full h-full bg-gradient-to-br from-[#0F2438] via-[#0B1526] to-[#162744]" />
+            )}
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0D1628] via-[#0D1628]/45 to-transparent hidden lg:block" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0D1628] via-transparent to-transparent lg:hidden" />
+          </div>
         </div>
-      </div>
+      </section>
 
       {/* Fictional Currency Transparency Notice */}
       <div className="flex items-start gap-2.5 rounded-xl border border-slate-800/80 bg-[#0A1324] px-4 py-3 text-xs text-slate-400">
@@ -697,6 +731,12 @@ export function FinanceView({
                   <span className="text-slate-400">International Branches</span>
                   <span data-testid="finance-branch-equity" className="font-mono-num text-blue-300 font-medium">
                     {formatCurrency(globalSummary.branchAssetValue)}
+                  </span>
+                </div>
+                <div className="py-2.5 flex items-center justify-between">
+                  <span className="text-slate-400">Corporate M&amp;A Equity</span>
+                  <span data-testid="finance-ma-equity" className="font-mono-num text-amber-300 font-medium">
+                    {formatCurrency(maBonus.estimatedMaAssetValue)}
                   </span>
                 </div>
                 <div className="py-2.5 flex items-center justify-between">

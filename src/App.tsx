@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   Briefcase,
@@ -7,13 +7,19 @@ import {
   FlaskConical,
   Globe,
   Landmark,
+  Menu,
   Save,
   Settings,
   Sparkles,
   Swords,
   Users,
+  UsersRound,
+  X,
 } from 'lucide-react';
 import {
+  acknowledgeConglomerateVictory,
+  acquireRivalConglomerate,
+  acquireStrategicTarget,
   assignBusinessStaff,
   assignEmployeeToBusiness,
   buyBusiness,
@@ -21,6 +27,7 @@ import {
   buyInvestment,
   buyUpgrade,
   claimAchievement,
+  claimMasteryTier,
   claimObjective,
   claimOfflineEarnings,
   closeMarketBranch,
@@ -52,9 +59,13 @@ import {
   upgradeBusinessLevel,
   upgradeMarketBranch,
   withdrawFromBank,
+  applyMultiplayerWalletAdjustment,
 } from './game/engine';
 import {
   calculateClaimablePrestigePoints,
+  calculateMarketCompetitionSummary,
+  calculateMasterySummary,
+  calculatePlayerMaBonus,
   calculateRankSummary,
   calculateTotalIncomePerSec,
   formatCurrency,
@@ -77,22 +88,58 @@ import type {
   PricingStance,
   TabId,
 } from './types/game';
-import { BusinessesView } from './components/BusinessesView';
-import { CompetitorsView } from './components/CompetitorsView';
-import { EmployeesView } from './components/EmployeesView';
 import { EmpireView } from './components/EmpireView';
-import { FinanceView } from './components/FinanceView';
-import { GlobalMarketsView } from './components/GlobalMarketsView';
 import {
+  ConglomerateVictoryModal,
   OfflineEarningsModal,
   PrestigeConfirmModal,
   ResetConfirmModal,
 } from './components/Modals';
-import { PrestigeView } from './components/PrestigeView';
-import { ResearchView } from './components/ResearchView';
-import { SettingsView } from './components/SettingsView';
-import { StatsView } from './components/StatsView';
-import { UpgradesView } from './components/UpgradesView';
+import { PageSkeleton } from './components/PageSkeleton';
+import { FirebaseProvider, useFirebase } from './firebase/FirebaseProvider';
+
+const BusinessesView = lazy(() =>
+  import('./components/BusinessesView').then((m) => ({ default: m.BusinessesView }))
+);
+const CompetitorsView = lazy(() =>
+  import('./components/CompetitorsView').then((m) => ({ default: m.CompetitorsView }))
+);
+const EmployeesView = lazy(() =>
+  import('./components/EmployeesView').then((m) => ({ default: m.EmployeesView }))
+);
+const FinanceView = lazy(() =>
+  import('./components/FinanceView').then((m) => ({ default: m.FinanceView }))
+);
+const GlobalMarketsView = lazy(() =>
+  import('./components/GlobalMarketsView').then((m) => ({ default: m.GlobalMarketsView }))
+);
+const MultiplayerView = lazy(() =>
+  import('./components/MultiplayerView').then((m) => ({ default: m.MultiplayerView }))
+);
+const PrestigeView = lazy(() =>
+  import('./components/PrestigeView').then((m) => ({ default: m.PrestigeView }))
+);
+const ResearchView = lazy(() =>
+  import('./components/ResearchView').then((m) => ({ default: m.ResearchView }))
+);
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const StatsView = lazy(() =>
+  import('./components/StatsView').then((m) => ({ default: m.StatsView }))
+);
+const UpgradesView = lazy(() =>
+  import('./components/UpgradesView').then((m) => ({ default: m.UpgradesView }))
+);
+import {
+  MultiplayerSocketClient,
+  multiplayerApi,
+} from './services/multiplayerClient';
+import type {
+  MultiplayerWorkspacePayload,
+  WalletAdjustmentReceipt,
+  WsServerEvent,
+} from './types/multiplayer';
 import { playTone } from './utils/sound';
 
 const NAV_ITEMS: readonly { id: TabId; label: string; icon: typeof Building2 }[] = [
@@ -104,7 +151,8 @@ const NAV_ITEMS: readonly { id: TabId; label: string; icon: typeof Building2 }[]
   { id: 'global', label: 'Global', icon: Globe },
   { id: 'research', label: 'Research', icon: FlaskConical },
   { id: 'competitors', label: 'Competitors', icon: Swords },
-  { id: 'stats', label: 'Stats', icon: BarChart3 },
+  { id: 'multiplayer', label: 'Multiplayer', icon: UsersRound },
+  { id: 'stats', label: 'Analytics', icon: BarChart3 },
   { id: 'prestige', label: 'Progression', icon: Crown },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
@@ -114,13 +162,6 @@ export default function App() {
   const [gameState, setGameState] = useState<GameState>(initialLoad.state);
   const stateRef = useRef<GameState>(initialLoad.state);
   const dirtyRef = useRef(false);
-
-  const [activeTab, setActiveTab] = useState<TabId>('empire');
-  const [offlineModal, setOfflineModal] = useState<OfflineEarningsSummary | null>(
-    initialLoad.offlineSummary
-  );
-  const [showPrestigeConfirm, setShowPrestigeConfirm] = useState(false);
-  const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [toast, setToast] = useState<string | null>(initialLoad.notice ?? null);
 
   const showToast = useCallback((message: string) => {
@@ -142,6 +183,87 @@ export default function App() {
       dirtyRef.current = false;
     }
   }, []);
+
+  const handleRestoreCloudGameState = useCallback(
+    (cloudState: GameState) => {
+      const sanitized = sanitizeState(cloudState, Date.now());
+      commitState(sanitized, true);
+    },
+    [commitState]
+  );
+
+  return (
+    <FirebaseProvider
+      getLatestGameState={() => stateRef.current}
+      onRestoreCloudGameState={handleRestoreCloudGameState}
+      onNotify={showToast}
+    >
+      <AppShell
+        gameState={gameState}
+        setRawGameState={setGameState}
+        stateRef={stateRef}
+        dirtyRef={dirtyRef}
+        offlineInitial={initialLoad.offlineSummary}
+        commitState={commitState}
+        showToast={showToast}
+        toast={toast}
+      />
+    </FirebaseProvider>
+  );
+}
+
+interface AppShellProps {
+  gameState: GameState;
+  setRawGameState: React.Dispatch<React.SetStateAction<GameState>>;
+  stateRef: React.MutableRefObject<GameState>;
+  dirtyRef: React.MutableRefObject<boolean>;
+  offlineInitial: OfflineEarningsSummary | null;
+  commitState: (next: GameState, persistNow?: boolean) => void;
+  showToast: (message: string) => void;
+  toast: string | null;
+}
+
+function AppShell({
+  gameState,
+  setRawGameState,
+  stateRef,
+  dirtyRef,
+  offlineInitial,
+  commitState,
+  showToast,
+  toast,
+}: AppShellProps) {
+  const fb = useFirebase();
+  const [activeTab, setActiveTab] = useState<TabId>('empire');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [offlineModal, setOfflineModal] = useState<OfflineEarningsSummary | null>(
+    offlineInitial
+  );
+  const [showPrestigeConfirm, setShowPrestigeConfirm] = useState(false);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileMenuOpen]);
+
+  const navigateTo = useCallback((tab: TabId) => {
+    setActiveTab(tab);
+    setMobileMenuOpen(false);
+  }, []);
+
+  // Multiplayer in-memory session & live server state (never stored in localStorage)
+  const [mpToken, setMpToken] = useState<string | null>(null);
+  const mpTokenRef = useRef<string | null>(null);
+  const [mpWorkspace, setMpWorkspace] = useState<MultiplayerWorkspacePayload | null>(null);
+  const [mpLoading, setMpLoading] = useState(false);
+  const mpSocketRef = useRef<MultiplayerSocketClient | null>(null);
 
   // Decoupled simulation loop: updates at 250ms cadence for smooth passive income
   // without rebuilding memoized business/upgrade rows unless state values actually change.
@@ -171,11 +293,11 @@ export default function App() {
         dirtyRef.current = true;
       }
       stateRef.current = updated;
-      setGameState(updated);
+      setRawGameState(updated);
     }, 250);
 
     return () => window.clearInterval(interval);
-  }, []);
+  }, [dirtyRef, setRawGameState, stateRef]);
 
   // Periodic autosave + save on page hide/unload (only if session modified state)
   useEffect(() => {
@@ -476,6 +598,168 @@ export default function App() {
     [handleBusinessAction]
   );
 
+  const handleAcquireTarget = useCallback(
+    (targetId: string) =>
+      handleBusinessAction(
+        () => acquireStrategicTarget(stateRef.current, targetId, Date.now()),
+        true
+      ),
+    [handleBusinessAction]
+  );
+
+  const handleAcquireRival = useCallback(
+    (rivalId: string) => {
+      const res = acquireRivalConglomerate(stateRef.current, rivalId, Date.now());
+      if (!res.ok) {
+        if (res.error) showToast(res.error);
+        return;
+      }
+      commitState(res.state, true);
+      playTone(res.state.settings.soundEnabled, 'prestige');
+      if (res.summary) showToast(res.summary);
+    },
+    [commitState, showToast]
+  );
+
+  const handleClaimMasteryTier = useCallback(
+    (tierId: string) => {
+      const res = claimMasteryTier(stateRef.current, tierId, Date.now());
+      if (!res.ok) {
+        if (res.error) showToast(res.error);
+        return;
+      }
+      commitState(res.state, true);
+      playTone(res.state.settings.soundEnabled, 'prestige');
+      if (res.summary) showToast(res.summary);
+    },
+    [commitState, showToast]
+  );
+
+  const handleAcknowledgeVictory = useCallback(() => {
+    const next = acknowledgeConglomerateVictory(stateRef.current);
+    commitState(next, true);
+  }, [commitState]);
+
+  const refreshMpWorkspace = useCallback(
+    async (explicitToken?: string | null) => {
+      const activeTok = explicitToken !== undefined ? explicitToken : mpTokenRef.current;
+      setMpLoading(true);
+      try {
+        const wsData = await multiplayerApi.fetchWorkspace(activeTok);
+        setMpWorkspace(wsData);
+        if (activeTok) {
+          const pending = await multiplayerApi.claimPendingWallet(activeTok);
+          if (pending.cashDelta !== 0 || pending.rpDelta !== 0) {
+            const adj = applyMultiplayerWalletAdjustment(
+              stateRef.current,
+              pending.cashDelta,
+              pending.rpDelta,
+              pending.reasons.join(' · ') || 'Multiplayer trade settlement',
+              Date.now()
+            );
+            if (adj.ok) {
+              commitState(adj.state, true);
+            }
+          }
+        }
+      } catch {
+        // Leave existing workspace untouched if temporary network error
+      } finally {
+        setMpLoading(false);
+      }
+    },
+    [commitState]
+  );
+
+  useEffect(() => {
+    mpTokenRef.current = mpToken;
+    mpSocketRef.current?.setToken(mpToken);
+  }, [mpToken]);
+
+  useEffect(() => {
+    if (activeTab !== 'multiplayer' && !mpToken) return;
+
+    void refreshMpWorkspace(mpTokenRef.current);
+
+    if (!mpSocketRef.current) {
+      const sock = new MultiplayerSocketClient({
+        onStatusChange: () => {},
+        onEvent: (event: WsServerEvent) => {
+          if (event.type === 'workspace:refresh' || event.type === 'presence:update') {
+            void refreshMpWorkspace(mpTokenRef.current);
+          } else if (event.type === 'alliance:chat') {
+            setMpWorkspace((prev) => {
+              if (!prev || !prev.myAlliance || prev.myAlliance.id !== event.allianceId) {
+                return prev;
+              }
+              if (prev.myAlliance.chat.some((m) => m.id === event.entry.id)) {
+                return prev;
+              }
+              return {
+                ...prev,
+                myAlliance: {
+                  ...prev.myAlliance,
+                  chat: [...prev.myAlliance.chat, event.entry].slice(-50),
+                },
+              };
+            });
+          } else if (event.type === 'auth:error') {
+            mpTokenRef.current = null;
+            setMpToken(null);
+            void refreshMpWorkspace(null);
+          }
+        },
+      });
+      sock.setToken(mpTokenRef.current);
+      sock.connect();
+      mpSocketRef.current = sock;
+    }
+  }, [activeTab, mpToken, refreshMpWorkspace]);
+
+  useEffect(() => {
+    return () => {
+      mpSocketRef.current?.dispose();
+      mpSocketRef.current = null;
+    };
+  }, []);
+
+  const handleMpAuthenticated = useCallback(
+    (newToken: string, workspaceData: MultiplayerWorkspacePayload) => {
+      mpTokenRef.current = newToken;
+      setMpToken(newToken);
+      setMpWorkspace(workspaceData);
+      mpSocketRef.current?.setToken(newToken);
+    },
+    []
+  );
+
+  const handleMpApplyReceipt = useCallback(
+    (receipt: WalletAdjustmentReceipt) => {
+      if (receipt.cashDelta !== 0 || receipt.rpDelta !== 0) {
+        const res = applyMultiplayerWalletAdjustment(
+          stateRef.current,
+          receipt.cashDelta,
+          receipt.rpDelta,
+          receipt.reason,
+          Date.now()
+        );
+        if (res.ok) {
+          commitState(res.state, true);
+        }
+      }
+      setMpWorkspace(receipt.workspace);
+    },
+    [commitState]
+  );
+
+  const handleMpLogout = useCallback(() => {
+    mpTokenRef.current = null;
+    setMpToken(null);
+    mpSocketRef.current?.dispose();
+    mpSocketRef.current = null;
+    void refreshMpWorkspace(null);
+  }, [refreshMpWorkspace]);
+
   const handleClaimOffline = useCallback(() => {
     if (!offlineModal) return;
     const next = claimOfflineEarnings(
@@ -505,20 +789,27 @@ export default function App() {
     commitState(fresh, true);
     setShowResetConfirm(false);
     setActiveTab('empire');
+    if (fb.user && fb.emailVerified && fb.networkOnline) {
+      void fb.syncNow(fresh, true);
+    }
     showToast('Game progress reset.');
-  }, [commitState, showToast]);
+  }, [commitState, fb, showToast]);
 
   const handleSaveNow = useCallback(() => {
     const ok = saveGameToStorage(window.localStorage, stateRef.current, Date.now());
     if (ok) {
       const updated = { ...stateRef.current, lastSavedAt: Date.now() };
       stateRef.current = updated;
-      setGameState(updated);
+      commitState(updated, false);
+      dirtyRef.current = false;
+      if (fb.user && fb.emailVerified && fb.networkOnline) {
+        void fb.syncNow(updated, false);
+      }
       showToast('Progress saved.');
     } else {
       showToast('Unable to write to local storage.');
     }
-  }, [showToast]);
+  }, [commitState, dirtyRef, fb, showToast, stateRef]);
 
   const handleToggleParticles = useCallback(() => {
     const next: GameState = {
@@ -573,6 +864,68 @@ export default function App() {
     0,
     (currentRank.rank - 1) * 15 + (gameState.prestigePoints + claimablePrestige) * 10
   );
+  const masterySummary = calculateMasterySummary(gameState);
+  const showVictoryModal =
+    masterySummary.isSupremeVictoryUnlocked && !gameState.progression.victoryAcknowledged;
+  const victoryCompSummary = showVictoryModal
+    ? calculateMarketCompetitionSummary(gameState)
+    : null;
+  const victoryRivalBuyouts = showVictoryModal
+    ? calculatePlayerMaBonus(gameState).rivalCount
+    : 0;
+
+  useEffect(() => {
+    const handleGlobalShortcuts = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        handleSaveNow();
+        return;
+      }
+
+      if (e.code === 'Space' || e.key === ' ') {
+        if (e.repeat || activeTab !== 'empire') return;
+        if (
+          offlineModal ||
+          showPrestigeConfirm ||
+          showResetConfirm ||
+          mobileMenuOpen ||
+          fb.conflict ||
+          showVictoryModal
+        ) {
+          return;
+        }
+        const activeEl = document.activeElement as HTMLElement | null;
+        if (activeEl) {
+          const tag = activeEl.tagName;
+          if (
+            tag === 'INPUT' ||
+            tag === 'TEXTAREA' ||
+            tag === 'SELECT' ||
+            tag === 'BUTTON' ||
+            tag === 'A' ||
+            activeEl.isContentEditable
+          ) {
+            return;
+          }
+        }
+        e.preventDefault();
+        handleManualClick();
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalShortcuts);
+    return () => window.removeEventListener('keydown', handleGlobalShortcuts);
+  }, [
+    activeTab,
+    fb.conflict,
+    handleManualClick,
+    handleSaveNow,
+    mobileMenuOpen,
+    offlineModal,
+    showPrestigeConfirm,
+    showResetConfirm,
+    showVictoryModal,
+  ]);
 
   // Mobile primary bottom tabs (5 fit cleanly in 390px), with Stats, Prestige & Settings in compact top header
   const mobileBottomTabs: TabId[] = ['empire', 'businesses', 'finance', 'upgrades', 'managers'];
@@ -633,6 +986,31 @@ export default function App() {
               {prestigeMult.toFixed(2)}x
             </span>
           </div>
+          <div className="flex items-center justify-between">
+            <span>Cloud Sync</span>
+            <span
+              data-testid="sidebar-cloud-status"
+              className={`font-mono-num font-semibold ${
+                fb.syncStatus === 'synced'
+                  ? 'text-emerald-400'
+                  : fb.syncStatus === 'conflict' || fb.syncStatus === 'error'
+                    ? 'text-amber-400'
+                    : 'text-slate-400'
+              }`}
+            >
+              {fb.syncStatus === 'synced' && fb.cloudRevision !== null
+                ? `Rev #${fb.cloudRevision}`
+                : fb.syncStatus === 'syncing'
+                  ? 'Syncing'
+                  : fb.syncStatus === 'offline_queued'
+                    ? 'Offline'
+                    : fb.syncStatus === 'conflict'
+                      ? 'Conflict'
+                      : fb.syncStatus === 'needs_verification'
+                        ? 'Verify Email'
+                        : 'Local Only'}
+            </span>
+          </div>
           <button
             type="button"
             onClick={handleSaveNow}
@@ -647,15 +1025,15 @@ export default function App() {
       {/* Main Content Shell */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Sticky Top HUD */}
-        <header className="sticky top-0 z-30 h-13 md:h-16 px-2.5 sm:px-6 border-b border-slate-800/80 bg-[#0A1222]/95 flex items-center justify-between gap-2 sm:gap-4">
-          <div className="flex items-center gap-1.5 sm:gap-4 min-w-0">
+        <header className="sticky top-0 z-30 h-14 md:h-16 px-3 sm:px-6 border-b border-slate-800/80 bg-[#0A1222]/95 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-4 min-w-0">
             <div className="min-w-0">
               <span className="text-[11px] uppercase tracking-wider text-slate-400 hidden sm:inline mr-2">
                 Cash
               </span>
               <span
                 data-testid="hud-cash"
-                className="font-mono-num text-[13px] sm:text-xl font-bold text-emerald-400 whitespace-nowrap"
+                className="font-mono-num text-sm sm:text-xl font-bold text-emerald-400 whitespace-nowrap"
               >
                 {formatCurrency(gameState.cash)}
               </span>
@@ -671,26 +1049,26 @@ export default function App() {
               </span>
               <span
                 data-testid="hud-income"
-                className="font-mono-num text-[11px] sm:text-sm font-semibold text-slate-200 whitespace-nowrap"
+                className="font-mono-num text-xs sm:text-sm font-semibold text-slate-200 whitespace-nowrap"
               >
                 {formatRate(incomePerSec)}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setActiveTab('prestige')}
+              onClick={() => navigateTo('prestige')}
               data-testid="hud-prestige-button"
               aria-label="Open Progression & Prestige"
-              className={`px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+              className={`min-h-[40px] px-2.5 sm:px-3 sm:py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
                 claimablePrestige > 0
                   ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
                   : 'bg-slate-800 text-amber-300 hover:bg-slate-700 border border-slate-700'
               }`}
             >
-              <Crown className="w-3.5 h-3.5" aria-hidden="true" />
+              <Crown className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">Progression</span>
               {claimablePrestige > 0 && (
                 <span className="font-mono-num font-bold">+{claimablePrestige}</span>
@@ -699,171 +1077,231 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setActiveTab('research')}
-              data-testid="hud-research-button"
-              aria-label="Open Research & Development"
-              className={`md:hidden p-1.5 rounded-lg border transition-colors cursor-pointer ${
-                activeTab === 'research'
-                  ? 'bg-blue-600 text-white border-blue-500'
-                  : 'bg-slate-800 text-slate-200 hover:bg-slate-700 border-slate-700'
-              }`}
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              data-testid="mobile-menu-toggle"
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileMenuOpen}
+              className="md:hidden min-h-[44px] min-w-[44px] px-2.5 rounded-lg border border-slate-700 bg-slate-800/90 hover:bg-slate-700 text-slate-100 text-xs font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
             >
-              <FlaskConical className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('competitors')}
-              data-testid="hud-competitors-button"
-              aria-label="Open AI Competitors"
-              className={`md:hidden p-1.5 rounded-lg border transition-colors cursor-pointer ${
-                activeTab === 'competitors'
-                  ? 'bg-blue-600 text-white border-blue-500'
-                  : 'bg-slate-800 text-slate-200 hover:bg-slate-700 border-slate-700'
-              }`}
-            >
-              <Swords className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('global')}
-              data-testid="hud-global-button"
-              aria-label="Open Global Expansion"
-              className={`md:hidden p-1.5 rounded-lg border transition-colors cursor-pointer ${
-                activeTab === 'global'
-                  ? 'bg-blue-600 text-white border-blue-500'
-                  : 'bg-slate-800 text-slate-200 hover:bg-slate-700 border-slate-700'
-              }`}
-            >
-              <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('stats')}
-              data-testid="hud-stats-button"
-              aria-label="Open Statistics"
-              className={`md:hidden p-1.5 rounded-lg border transition-colors cursor-pointer ${
-                activeTab === 'stats'
-                  ? 'bg-blue-600 text-white border-blue-500'
-                  : 'bg-slate-800 text-slate-200 hover:bg-slate-700 border-slate-700'
-              }`}
-            >
-              <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('settings')}
-              data-testid="hud-settings-button"
-              aria-label="Open Settings"
-              className={`md:hidden p-1.5 rounded-lg border transition-colors cursor-pointer ${
-                activeTab === 'settings'
-                  ? 'bg-blue-600 text-white border-blue-500'
-                  : 'bg-slate-800 text-slate-200 hover:bg-slate-700 border-slate-700'
-              }`}
-            >
-              <Settings className="w-3.5 h-3.5" aria-hidden="true" />
+              {mobileMenuOpen ? (
+                <X className="w-4 h-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <Menu className="w-4 h-4 shrink-0" aria-hidden="true" />
+              )}
+              <span>Menu</span>
             </button>
           </div>
         </header>
 
         {/* Scrollable Workspace */}
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 pb-20 md:pb-8 max-w-6xl w-full mx-auto">
-          {activeTab === 'empire' && (
+          {activeTab === 'empire' ? (
             <EmpireView
               state={gameState}
               onManualClick={handleManualClick}
               onBuyBusiness={handleBuyBusiness}
-              onNavigate={setActiveTab}
+              onNavigate={navigateTo}
             />
-          )}
-          {activeTab === 'businesses' && (
-            <BusinessesView
-              state={gameState}
-              onBuyBusiness={handleBuyBusiness}
-              onLevelUp={handleLevelUp}
-              onExpand={handleExpand}
-              onAssignStaff={handleAssignStaff}
-              onBuyPathUpgrade={handleBuyPathUpgrade}
-              onToggleShutdown={handleToggleShutdown}
-              onSellUnits={handleSellUnits}
-            />
-          )}
-          {activeTab === 'finance' && (
-            <FinanceView
-              state={gameState}
-              onDeposit={handleDepositBank}
-              onWithdraw={handleWithdrawBank}
-              onTakeLoan={handleTakeLoan}
-              onRepayLoan={handleRepayLoan}
-              onBuyInvestment={handleBuyInvestment}
-              onSellInvestment={handleSellInvestment}
-            />
-          )}
-          {activeTab === 'upgrades' && (
-            <UpgradesView state={gameState} onBuyUpgrade={handleBuyUpgrade} />
-          )}
-          {activeTab === 'managers' && (
-            <EmployeesView
-              state={gameState}
-              onHireEmployee={handleHireEmployee}
-              onFireEmployee={handleFireEmployee}
-              onPromoteEmployee={handlePromoteEmployee}
-              onTrainEmployee={handleTrainEmployee}
-              onAssignEmployee={handleAssignEmployee}
-              onTransferDepartment={handleTransferDepartment}
-              onReviewEmployee={handleReviewEmployee}
-              onSetPolicy={handleSetCompensationPolicy}
-              onRefreshCandidates={handleRefreshCandidates}
-              onHireManager={handleHireManager}
-            />
-          )}
-          {activeTab === 'global' && (
-            <GlobalMarketsView
-              state={gameState}
-              onUnlockMarket={handleUnlockMarket}
-              onOpenBranch={handleOpenBranch}
-              onUpgradeBranch={handleUpgradeBranch}
-              onCloseBranch={handleCloseBranch}
-            />
-          )}
-          {activeTab === 'research' && (
-            <ResearchView
-              state={gameState}
-              onResearchNode={handleResearchNode}
-              onFundGrant={handleFundGrant}
-            />
-          )}
-          {activeTab === 'competitors' && (
-            <CompetitorsView
-              state={gameState}
-              onSelectDifficulty={handleSelectDifficulty}
-              onSetPricingStance={handleSetPricingStance}
-            />
-          )}
-          {activeTab === 'stats' && <StatsView state={gameState} />}
-          {activeTab === 'prestige' && (
-            <PrestigeView
-              state={gameState}
-              onRequestPrestige={() => setShowPrestigeConfirm(true)}
-              onClaimAchievement={handleClaimAchievement}
-              onClaimObjective={handleClaimObjective}
-            />
-          )}
-          {activeTab === 'settings' && (
-            <SettingsView
-              state={gameState}
-              onSaveNow={handleSaveNow}
-              onToggleParticles={handleToggleParticles}
-              onToggleSound={handleToggleSound}
-              onImportSaveJson={handleImportSaveJson}
-              onRequestReset={() => setShowResetConfirm(true)}
-            />
+          ) : (
+            <Suspense fallback={<PageSkeleton />}>
+              {activeTab === 'businesses' && (
+                <BusinessesView
+                  state={gameState}
+                  onBuyBusiness={handleBuyBusiness}
+                  onLevelUp={handleLevelUp}
+                  onExpand={handleExpand}
+                  onAssignStaff={handleAssignStaff}
+                  onBuyPathUpgrade={handleBuyPathUpgrade}
+                  onToggleShutdown={handleToggleShutdown}
+                  onSellUnits={handleSellUnits}
+                />
+              )}
+              {activeTab === 'finance' && (
+                <FinanceView
+                  state={gameState}
+                  onDeposit={handleDepositBank}
+                  onWithdraw={handleWithdrawBank}
+                  onTakeLoan={handleTakeLoan}
+                  onRepayLoan={handleRepayLoan}
+                  onBuyInvestment={handleBuyInvestment}
+                  onSellInvestment={handleSellInvestment}
+                />
+              )}
+              {activeTab === 'upgrades' && (
+                <UpgradesView state={gameState} onBuyUpgrade={handleBuyUpgrade} />
+              )}
+              {activeTab === 'managers' && (
+                <EmployeesView
+                  state={gameState}
+                  onHireEmployee={handleHireEmployee}
+                  onFireEmployee={handleFireEmployee}
+                  onPromoteEmployee={handlePromoteEmployee}
+                  onTrainEmployee={handleTrainEmployee}
+                  onAssignEmployee={handleAssignEmployee}
+                  onTransferDepartment={handleTransferDepartment}
+                  onReviewEmployee={handleReviewEmployee}
+                  onSetPolicy={handleSetCompensationPolicy}
+                  onRefreshCandidates={handleRefreshCandidates}
+                  onHireManager={handleHireManager}
+                />
+              )}
+              {activeTab === 'global' && (
+                <GlobalMarketsView
+                  state={gameState}
+                  onUnlockMarket={handleUnlockMarket}
+                  onOpenBranch={handleOpenBranch}
+                  onUpgradeBranch={handleUpgradeBranch}
+                  onCloseBranch={handleCloseBranch}
+                />
+              )}
+              {activeTab === 'research' && (
+                <ResearchView
+                  state={gameState}
+                  onResearchNode={handleResearchNode}
+                  onFundGrant={handleFundGrant}
+                />
+              )}
+              {activeTab === 'competitors' && (
+                <CompetitorsView
+                  state={gameState}
+                  onSelectDifficulty={handleSelectDifficulty}
+                  onSetPricingStance={handleSetPricingStance}
+                  onAcquireTarget={handleAcquireTarget}
+                  onAcquireRival={handleAcquireRival}
+                />
+              )}
+              {activeTab === 'multiplayer' && (
+                <MultiplayerView
+                  state={gameState}
+                  token={mpToken}
+                  workspace={mpWorkspace}
+                  loading={mpLoading}
+                  onAuthenticated={handleMpAuthenticated}
+                  onWorkspaceUpdate={setMpWorkspace}
+                  onApplyReceipt={handleMpApplyReceipt}
+                  onLogout={handleMpLogout}
+                  onRefreshWorkspace={() => refreshMpWorkspace(mpTokenRef.current)}
+                  onNotify={showToast}
+                />
+              )}
+              {activeTab === 'stats' && <StatsView state={gameState} />}
+              {activeTab === 'prestige' && (
+                <PrestigeView
+                  state={gameState}
+                  onRequestPrestige={() => setShowPrestigeConfirm(true)}
+                  onClaimAchievement={handleClaimAchievement}
+                  onClaimObjective={handleClaimObjective}
+                  onClaimMasteryTier={handleClaimMasteryTier}
+                />
+              )}
+              {activeTab === 'settings' && (
+                <SettingsView
+                  state={gameState}
+                  onSaveNow={handleSaveNow}
+                  onToggleParticles={handleToggleParticles}
+                  onToggleSound={handleToggleSound}
+                  onImportSaveJson={handleImportSaveJson}
+                  onRequestReset={() => setShowResetConfirm(true)}
+                  onNavigateMultiplayer={() => navigateTo('multiplayer')}
+                />
+              )}
+            </Suspense>
           )}
         </main>
       </div>
+
+      {/* Mobile Slide-Over Navigation Drawer */}
+      {mobileMenuOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mobile empire navigation"
+          data-testid="mobile-nav-drawer"
+          className="md:hidden fixed inset-0 z-50 bg-slate-950/80 flex justify-end"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobileMenuOpen(false);
+          }}
+        >
+          <div className="w-72 max-w-[85vw] h-full bg-[#0A1222] border-l border-slate-800 flex flex-col">
+            <div className="px-4 py-3.5 border-b border-slate-800 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <Crown className="w-4 h-4 text-amber-400" aria-hidden="true" />
+                <span className="font-display text-base font-bold text-white">
+                  Business Empire
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Close navigation menu"
+                className="min-h-[44px] min-w-[44px] rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <nav aria-label="All sections" className="flex-1 overflow-y-auto p-3 space-y-1">
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => navigateTo(item.id)}
+                    data-testid={`mobile-drawer-nav-${item.id}`}
+                    aria-current={active ? 'page' : undefined}
+                    className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer flex items-center justify-between gap-3 whitespace-nowrap ${
+                      active
+                        ? 'bg-blue-600/20 text-white border border-blue-500/40'
+                        : 'text-slate-300 hover:text-white hover:bg-slate-800/60 border border-transparent'
+                    }`}
+                  >
+                    <span className="flex items-center gap-3">
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${
+                          active
+                            ? 'text-blue-400'
+                            : item.id === 'prestige'
+                              ? 'text-amber-400'
+                              : 'text-slate-400'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span>{item.label}</span>
+                    </span>
+                    {item.id === 'prestige' && claimablePrestige > 0 && (
+                      <span className="font-mono-num text-xs font-bold text-amber-400">
+                        +{claimablePrestige}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+
+            <div className="p-4 border-t border-slate-800 space-y-2.5 text-xs text-slate-400">
+              <div className="flex items-center justify-between">
+                <span>Prestige Bonus</span>
+                <span className="font-mono-num text-amber-400 font-semibold">
+                  {prestigeMult.toFixed(2)}x
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  handleSaveNow();
+                  setMobileMenuOpen(false);
+                }}
+                className="w-full min-h-[44px] py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold transition-colors cursor-pointer flex items-center justify-center gap-2"
+              >
+                <Save className="w-4 h-4" aria-hidden="true" />
+                <span>Save Progress</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Mobile Bottom Navigation (<= 58px height) */}
       <nav
@@ -879,7 +1317,7 @@ export default function App() {
               key={tabId}
               type="button"
               data-testid={`mobile-nav-${tabId}`}
-              onClick={() => setActiveTab(tabId)}
+              onClick={() => navigateTo(tabId)}
               aria-current={active ? 'page' : undefined}
               className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
                 active ? 'text-blue-400' : 'text-slate-400 hover:text-slate-200'
@@ -923,6 +1361,75 @@ export default function App() {
           onCancel={() => setShowResetConfirm(false)}
           onConfirm={handleConfirmReset}
         />
+      )}
+
+      {showVictoryModal && victoryCompSummary && (
+        <ConglomerateVictoryModal
+          netWorth={victoryCompSummary.playerEntry.netWorth}
+          marketSharePct={victoryCompSummary.playerEntry.marketSharePct}
+          rivalBuyouts={victoryRivalBuyouts}
+          legacyMultiplier={masterySummary.legacyMultiplier}
+          onContinue={handleAcknowledgeVictory}
+          onOpenMastery={() => {
+            handleAcknowledgeVictory();
+            navigateTo('prestige');
+          }}
+        />
+      )}
+
+      {fb.conflict && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cloud-conflict-title"
+          data-testid="cloud-conflict-modal"
+          className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-4"
+        >
+          <div className="max-w-lg w-full rounded-xl border border-amber-500/40 bg-[#0F192D] p-6 space-y-4 shadow-2xl">
+            <h2 id="cloud-conflict-title" className="font-display text-lg font-bold text-white">
+              Resolve Cloud Save Difference
+            </h2>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Your Cloud Firestore save differs from this browser&apos;s local progress. Choose which empire progression to keep so neither save is lost unexpectedly.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="rounded-lg border border-slate-800 bg-[#0A1222] p-3 space-y-1">
+                <div className="font-semibold text-blue-300">Cloud Save (Rev #{fb.conflict.cloudSnapshot.revision})</div>
+                <div className="font-mono-num text-white">
+                  Net Worth: {formatCurrency(fb.conflict.cloudSnapshot.summary.netWorth)}
+                </div>
+                <div className="font-mono-num text-slate-400">
+                  Units: {fb.conflict.cloudSnapshot.summary.totalBusinessesOwned}
+                </div>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-[#0A1222] p-3 space-y-1">
+                <div className="font-semibold text-emerald-300">This Device (Local)</div>
+                <div className="font-mono-num text-white">
+                  Net Worth: {formatCurrency(fb.conflict.localSummary.netWorth)}
+                </div>
+                <div className="font-mono-num text-slate-400">
+                  Units: {fb.conflict.localSummary.totalBusinessesOwned}
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={fb.resolveConflictWithCloud}
+                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer"
+              >
+                Use Cloud Save
+              </button>
+              <button
+                type="button"
+                onClick={() => void fb.resolveConflictWithLocal(gameState)}
+                className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer"
+              >
+                Keep Local &amp; Upload
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

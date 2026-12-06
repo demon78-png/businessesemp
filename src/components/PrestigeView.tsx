@@ -13,6 +13,7 @@ import {
 import { PRESTIGE_THRESHOLD } from '../game/catalog';
 import {
   calculateClaimablePrestigePoints,
+  calculateMasterySummary,
   calculateNextPrestigeThreshold,
   calculateRankSummary,
   evaluateAchievementProgress,
@@ -36,9 +37,10 @@ interface PrestigeViewProps {
   onRequestPrestige: () => void;
   onClaimAchievement: (achievementId: string) => void;
   onClaimObjective: (objectiveId: string) => void;
+  onClaimMasteryTier: (tierId: string) => void;
 }
 
-type ProgressionSubTab = 'prestige' | 'achievements' | 'objectives';
+type ProgressionSubTab = 'prestige' | 'mastery' | 'achievements' | 'objectives';
 type AchievementCategoryFilter = 'All' | AchievementDefinition['category'];
 
 const ACHIEVEMENT_CATEGORIES: readonly AchievementCategoryFilter[] = [
@@ -66,6 +68,7 @@ export function PrestigeView({
   onRequestPrestige,
   onClaimAchievement,
   onClaimObjective,
+  onClaimMasteryTier,
 }: PrestigeViewProps) {
   const [subTab, setSubTab] = useState<ProgressionSubTab>('prestige');
   const [achFilter, setAchFilter] = useState<AchievementCategoryFilter>('All');
@@ -79,6 +82,8 @@ export function PrestigeView({
   const progressToNext = Math.min(100, (state.runEarnings / nextThreshold) * 100);
 
   const rankSummary = calculateRankSummary(state);
+  const masterySummary = useMemo(() => calculateMasterySummary(state), [state]);
+  const readyMasteryCount = masterySummary.tiers.filter((t) => t.unlocked && !t.claimed).length;
   const projectedHeadStartRp = Math.max(
     0,
     (rankSummary.currentRank.rank - 1) * 15 + projectedPoints * 10
@@ -211,7 +216,7 @@ export function PrestigeView({
         <div
           role="tablist"
           aria-label="Progression sections"
-          className="grid grid-cols-3 sm:flex items-center gap-1 p-1 rounded-xl bg-[#0F192D] border border-slate-800/80 w-full sm:w-auto"
+          className="grid grid-cols-2 sm:flex items-center gap-1 p-1 rounded-xl bg-[#0F192D] border border-slate-800/80 w-full sm:w-auto"
         >
           <button
             type="button"
@@ -225,8 +230,28 @@ export function PrestigeView({
                 : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
             }`}
           >
-            <span className="sm:hidden">Rank</span>
-            <span className="hidden sm:inline">Rank & Prestige</span>
+            <span className="sm:hidden">Rank &amp; Prestige</span>
+            <span className="hidden sm:inline">Rank &amp; Prestige</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'mastery'}
+            data-testid="progression-tab-mastery"
+            onClick={() => setSubTab('mastery')}
+            className={`px-2.5 sm:px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap text-center flex items-center justify-center gap-1.5 ${
+              subTab === 'mastery'
+                ? 'bg-blue-600 text-white'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+            }`}
+          >
+            <span>Mastery &amp; Victory</span>
+            {readyMasteryCount > 0 && (
+              <span className="font-mono-num text-[11px] font-bold text-amber-300">
+                +{readyMasteryCount}
+              </span>
+            )}
           </button>
 
           <button
@@ -262,7 +287,7 @@ export function PrestigeView({
             }`}
           >
             <span className="sm:hidden">Missions</span>
-            <span className="hidden sm:inline">Missions & Objectives</span>
+            <span className="hidden sm:inline">Missions &amp; Objectives</span>
             {readyObjectivesCount > 0 && (
               <span className="font-mono-num text-[11px] font-bold text-amber-300">
                 +{readyObjectivesCount}
@@ -450,6 +475,116 @@ export function PrestigeView({
               </button>
             </div>
           </section>
+        </div>
+      )}
+
+      {/* SOVEREIGN MASTERY & CONGLOMERATE VICTORY TAB */}
+      {subTab === 'mastery' && (
+        <div className="space-y-6" data-testid="mastery-victory-panel">
+          <section className="rounded-xl border border-amber-500/35 bg-[#0F192D] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold uppercase tracking-wider text-amber-400">
+                Permanent Conglomerate Seals
+              </p>
+              <h2 className="font-display text-xl font-bold text-white">
+                Sovereign Legacy Multiplier:{' '}
+                <span className="font-mono-num text-emerald-400">
+                  {masterySummary.legacyMultiplier.toFixed(2)}x
+                </span>
+              </h2>
+              <p className="text-xs text-slate-400">
+                Each claimed Sovereign Seal grants +5% permanent global revenue bonus retained across every Prestige reset.
+              </p>
+            </div>
+            <div className="sm:text-right font-mono-num shrink-0">
+              <p className="text-xs text-slate-400">Victory Tiers Claimed</p>
+              <p className="text-2xl font-bold text-amber-400">
+                {masterySummary.claimedCount} / {masterySummary.tiers.length}
+              </p>
+            </div>
+          </section>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {masterySummary.tiers.map((item) => {
+              const def = item.definition;
+              const canClaim = item.unlocked && !item.claimed;
+              return (
+                <section
+                  key={def.id}
+                  data-testid={`mastery-card-${def.id}`}
+                  className={`rounded-xl border p-5 flex flex-col justify-between gap-4 ${
+                    item.claimed
+                      ? 'border-emerald-500/40 bg-emerald-500/5'
+                      : item.unlocked
+                        ? 'border-amber-400/50 bg-[#121E36]'
+                        : 'border-slate-800/80 bg-[#0F192D]'
+                  }`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-400">
+                          Tier {def.order} · {def.title}
+                        </span>
+                        <h3 className="font-display text-lg font-bold text-white mt-0.5">
+                          {def.name}
+                        </h3>
+                      </div>
+                      <span className="font-mono-num text-xs font-bold text-slate-300 shrink-0">
+                        {item.progressPct}%
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-slate-300 leading-relaxed">{def.description}</p>
+
+                    <ul className="space-y-1.5 text-xs">
+                      {item.checks.map((chk) => (
+                        <li key={chk.label} className="flex items-center gap-2">
+                          <CheckCircle2
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              chk.met ? 'text-emerald-400' : 'text-slate-600'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span className={chk.met ? 'text-slate-200' : 'text-slate-400'}>
+                            {chk.label}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800/70">
+                    <div className="flex items-center gap-2 text-[11px] font-mono-num">
+                      <span className="text-amber-300 font-semibold">
+                        +{def.sealsReward * 5}% Legacy
+                      </span>
+                      <span className="text-slate-600">·</span>
+                      <span className="text-slate-300">+{def.xpReward} XP</span>
+                      <span className="text-slate-600">·</span>
+                      <span className="text-blue-400">+{def.rpReward} RP</span>
+                    </div>
+
+                    <button
+                      type="button"
+                      data-testid={`claim-mastery-${def.id}`}
+                      disabled={!canClaim}
+                      onClick={() => onClaimMasteryTier(def.id)}
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                        item.claimed
+                          ? 'bg-emerald-500/15 text-emerald-400 cursor-default'
+                          : canClaim
+                            ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer'
+                            : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                      }`}
+                    >
+                      {item.claimed ? 'Seal Claimed' : canClaim ? 'Claim Sovereign Seal' : 'Locked'}
+                    </button>
+                  </div>
+                </section>
+              );
+            })}
+          </div>
         </div>
       )}
 

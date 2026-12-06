@@ -1,0 +1,178 @@
+# BUSINESS EMPIRE — FIREBASE INTEGRATION MASTER PROMPT
+## Milestone 8: Firebase Connection & Multiplayer Foundation
+
+You are working on my existing Business Empire web game.
+
+Your task is to integrate my existing Firebase project into the current application and prepare the game for secure online multiplayer.
+
+### 1. CRITICAL PROJECT PRESERVATION RULES
+
+- Inspect the entire existing project before making changes.
+- Preserve all completed Milestone 1–7 functionality.
+- Do NOT rebuild the application from scratch.
+- Do NOT replace the existing React, TypeScript, or Vite architecture.
+- Do NOT remove or redesign existing game systems unnecessarily.
+- Do NOT overwrite existing components with simplified replacements.
+- Do NOT delete existing features, assets, save data, or game progression.
+- Make small, organized, backward-compatible changes.
+- Do not begin another milestone.
+- Work only on Milestone 8.
+
+### 2. CONNECT MY EXISTING FIREBASE PROJECT
+
+Use my existing Firebase project and registered web application.
+
+Firebase services already configured:
+- Firebase Authentication.
+- Email/Password authentication provider.
+- Cloud Firestore.
+- Firestore database ID: (default).
+- Firestore location: africa-south1 (Johannesburg).
+- Firestore currently uses production security mode.
+
+Do not create a duplicate Firebase project or database.
+
+Use the Firebase Web SDK and configure it properly for the existing Vite application.
+
+Ask me for the existing Firebase Web App configuration if it is not available.
+
+Never invent Firebase credentials or configuration values.
+
+### 3. FIREBASE SDK INTEGRATION
+
+- Inspect package.json and the existing lockfile.
+- Check whether Firebase is already installed.
+- Resolve existing dependency conflicts carefully.
+- Do not blindly upgrade Vite, TypeScript, esbuild, React, or other dependencies.
+- Do not use --force or --legacy-peer-deps without explaining the risks and obtaining my approval.
+- Install only the required Firebase packages.
+- Create a reusable Firebase initialization module.
+- Prevent multiple Firebase app initializations.
+- Configure Firebase Authentication and Cloud Firestore.
+- Use appropriate Vite environment variables.
+- Keep local environment files out of Git.
+- Never expose Firebase Admin SDK credentials, service-account private keys, or other server secrets.
+
+### 4. AUTHENTICATION SYSTEM
+
+Integrate:
+- Create account.
+- Email and password login.
+- Logout.
+- Authentication state persistence.
+- Password reset.
+- User profile creation.
+- Username and display name.
+- Account loading states.
+- Error handling.
+- Protected multiplayer features.
+
+Preserve the existing single-player experience for users who are not logged in.
+
+### 5. CLOUD SAVE SYSTEM
+
+Connect player progression to Cloud Firestore.
+
+Support:
+- Player cash and net worth.
+- Businesses and upgrades.
+- Employees and managers.
+- Research progress.
+- Global markets.
+- Competitions.
+- Achievements.
+- Prestige progression.
+- Other existing save-game data.
+
+Requirements:
+- Preserve the current local save system.
+- Add cloud synchronization without destroying local saves.
+- Validate imported and downloaded save data.
+- Prevent accidental overwriting of newer saves.
+- Handle offline play and reconnection.
+- Avoid duplicate synchronization.
+- Provide clear sync status to the player.
+
+### 6. FIRESTORE SECURITY
+
+Design secure Firestore rules.
+
+Requirements:
+- Users may access only their authorized player data.
+- Never allow unrestricted public read/write access.
+- Validate document ownership.
+- Validate important data structures.
+- Prevent users from changing another player's account or progression.
+- Keep sensitive competitive operations server-controlled.
+
+Do not publish permissive test rules.
+
+Test security rules with Firebase Emulator Suite before deployment.
+
+### 7. MULTIPLAYER FOUNDATION
+
+Prepare the application for:
+- Online player profiles.
+- Friend requests.
+- Player leaderboards.
+- Multiplayer competitions.
+- Live player presence.
+- Alliances.
+- Competitive events.
+
+Use Firebase Realtime Database for online presence only if needed and properly configured.
+
+Use trusted server-side operations for important competitive actions.
+
+Do not trust client-submitted cash, rewards, rankings, or transaction results.
+
+Do not implement fake multiplayer using local mock data.
+
+### 8. BILLING AND COST PROTECTION
+
+- Prefer Firebase services that work within the current project plan.
+- Do not enable Blaze billing automatically.
+- Do not deploy paid Cloud Functions or other paid infrastructure without my explicit approval.
+- Explain any feature that requires a paid Firebase plan before implementing or deploying it.
+- Use local emulators for development and testing where possible.
+
+### 9. TESTING AND VERIFICATION
+
+After implementation:
+
+- Run the existing project tests.
+- Run TypeScript checks.
+- Run the production build.
+- Test account registration and login.
+- Test logout and authentication persistence.
+- Test Firestore access permissions.
+- Test local and cloud save synchronization.
+- Test offline and reconnect behavior.
+- Check for regressions in existing game features.
+
+Fix errors introduced by your changes.
+
+Do not claim that Firebase is connected until the integration has actually been tested.
+
+### 10. REQUIRED FINAL REPORT
+
+When finished, provide:
+
+1. Firebase services successfully connected.
+2. Files created or modified.
+3. Dependencies installed or changed.
+4. Authentication test results.
+5. Firestore test results.
+6. Cloud save synchronization results.
+7. Security rules and verification status.
+8. Build and TypeScript results.
+9. Any remaining configuration I must complete manually.
+10. Any Firebase billing requirements.
+
+### FINAL INSTRUCTION
+
+First inspect the existing project and report its current architecture, dependencies, save system, and Firebase readiness.
+
+Then implement the Firebase integration carefully, preserving all existing Milestone 1–7 features.
+
+Do not start another milestone or merge changes into the main branch without my approval.

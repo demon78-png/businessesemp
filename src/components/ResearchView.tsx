@@ -23,6 +23,7 @@ import {
   getResearchNodeById,
 } from '../game/researchCatalog';
 import type { GameState, ResearchBranchId, ResearchNodeDefinition } from '../types/game';
+import researchBannerImg from '../assets/images/research_innovation_lab_1796554199021.jpg';
 
 interface ResearchViewProps {
   state: GameState;
@@ -46,6 +47,7 @@ export function ResearchView({
 }: ResearchViewProps) {
   const [selectedNodeId, setSelectedNodeId] = useState<string>('auto_1');
   const [branchFilter, setBranchFilter] = useState<ResearchBranchId | 'all'>('all');
+  const [bannerImgError, setBannerImgError] = useState(false);
 
   const mods = calculateResearchModifiers(state);
   const selectedNode: ResearchNodeDefinition =
@@ -85,50 +87,70 @@ export function ResearchView({
   }, [mods]);
 
   return (
-    <div className="space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-white">
-            Research & Development
-          </h1>
-          <p className="text-sm text-slate-400 mt-0.5">
-            Generate Research Points passively or via R&D grants to unlock technologies across 6 corporate branches
-          </p>
-        </div>
+    <div className="space-y-6 animate-view-enter">
+      {/* Page Header Banner */}
+      <section className="relative overflow-hidden rounded-xl border border-slate-800/80 bg-[#0D1628]">
+        <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
+          <div className="relative z-10 lg:col-span-8 p-5 sm:p-6 flex flex-col justify-between gap-4">
+            <div>
+              <h1 className="font-display text-2xl font-bold text-white">
+                Research & Development
+              </h1>
+              <p className="text-sm text-slate-300 mt-1 max-w-2xl">
+                Generate Research Points passively or via R&amp;D grants to unlock technologies across 6 corporate branches
+              </p>
+            </div>
 
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0F192D] border border-slate-800/80 overflow-x-auto max-w-full">
-          <button
-            type="button"
-            onClick={() => setBranchFilter('all')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-              branchFilter === 'all'
-                ? 'bg-blue-600 text-white'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-            }`}
-          >
-            All Branches
-          </button>
-          {RESEARCH_BRANCHES.map((b) => (
-            <button
-              key={b.id}
-              type="button"
-              onClick={() => {
-                setBranchFilter(b.id);
-                const firstNode = RESEARCH_NODES.find((n) => n.branchId === b.id);
-                if (firstNode) setSelectedNodeId(firstNode.id);
-              }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                branchFilter === b.id
-                  ? 'bg-blue-600 text-white'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-              }`}
-            >
-              {b.name}
-            </button>
-          ))}
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0A1222]/90 border border-slate-800/80 overflow-x-auto max-w-full self-start">
+              <button
+                type="button"
+                onClick={() => setBranchFilter('all')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  branchFilter === 'all'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                }`}
+              >
+                All Branches
+              </button>
+              {RESEARCH_BRANCHES.map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => {
+                    setBranchFilter(b.id);
+                    const firstNode = RESEARCH_NODES.find((n) => n.branchId === b.id);
+                    if (firstNode) setSelectedNodeId(firstNode.id);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    branchFilter === b.id
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                  }`}
+                >
+                  {b.name}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="relative lg:col-span-4 h-24 lg:h-auto lg:min-h-full overflow-hidden bg-slate-950">
+            {!bannerImgError ? (
+              <img
+                src={researchBannerImg}
+                alt="Clean minimalist corporate research and quantum innovation laboratory"
+                referrerPolicy="no-referrer"
+                onError={() => setBannerImgError(true)}
+                className="w-full h-full object-cover object-center"
+              />
+            ) : (
+              <div className="w-full h-full bg-gradient-to-br from-[#0F2038] via-[#0B1424] to-[#162742]" />
+            )}
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0D1628] via-[#0D1628]/45 to-transparent hidden lg:block" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0D1628] via-transparent to-transparent lg:hidden" />
+          </div>
         </div>
-      </div>
+      </section>
 
       {/* KPI Strip */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">

@@ -25,7 +25,7 @@ import type {
   IndustryId,
 } from '../types/game';
 import { BusinessDetailModal } from './BusinessDetailModal';
-import { BusinessIcon } from './BusinessIcon';
+import { BusinessIcon, getIndustryVisualStyle } from './BusinessIcon';
 
 const PAGE_SIZE = 12;
 
@@ -68,12 +68,14 @@ const BusinessRow = React.memo(function BusinessRow({
   onBuy,
   onOpenManage,
 }: BusinessRowProps) {
+  const iconStyle = getIndustryVisualStyle(business.industryId);
+
   return (
     <article
       data-testid={`business-card-${business.id}`}
-      className={`rounded-xl border p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
+      className={`rounded-xl border p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 transition-colors ${
         unlocked
-          ? 'border-slate-800/80 bg-[#0F192D]'
+          ? 'border-slate-800/80 bg-[#0F192D] hover:border-slate-700/90'
           : 'border-slate-800/50 bg-[#0B1324]/80 opacity-85'
       }`}
     >
@@ -81,7 +83,7 @@ const BusinessRow = React.memo(function BusinessRow({
         <div
           className={`w-12 h-12 rounded-xl border flex items-center justify-center shrink-0 ${
             unlocked
-              ? 'bg-slate-800/90 border-slate-700/60 text-amber-400'
+              ? `${iconStyle.frameClass} ${iconStyle.iconClass}`
               : 'bg-slate-900 border-slate-800 text-slate-500'
           }`}
         >
@@ -223,7 +225,7 @@ interface BusinessesViewProps {
   onSellUnits: (businessId: string, quantity: number) => void;
 }
 
-export function BusinessesView({
+export const BusinessesView = React.memo(function BusinessesView({
   state,
   onBuyBusiness,
   onLevelUp,
@@ -254,14 +256,20 @@ export function BusinessesView({
     (b) => b.owned > 0
   ).length;
 
+  // Compact O(108) string signatures prevent recalculating filter/search lists every 250ms tick
+  let unlockSignature = '';
+  for (const biz of ALL_BUSINESSES) {
+    unlockSignature += isBusinessUnlocked(biz, state) ? '1' : '0';
+  }
+
   const filteredBusinesses = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    return ALL_BUSINESSES.filter((biz) => {
+    return ALL_BUSINESSES.filter((biz, idx) => {
       if (industryFilter !== 'all' && biz.industryId !== industryFilter) {
         return false;
       }
       const owned = state.businesses[biz.id]?.owned ?? 0;
-      const unlocked = isBusinessUnlocked(biz, state);
+      const unlocked = unlockSignature[idx] === '1';
       if (statusFilter === 'owned' && owned <= 0) return false;
       if (statusFilter === 'unlocked' && !unlocked) return false;
       if (statusFilter === 'locked' && unlocked) return false;
@@ -275,7 +283,8 @@ export function BusinessesView({
       }
       return true;
     });
-  }, [industryFilter, searchQuery, statusFilter, state]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [industryFilter, searchQuery, statusFilter, unlockSignature, state.businesses]);
 
   const totalPages = Math.max(1, Math.ceil(filteredBusinesses.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -295,7 +304,7 @@ export function BusinessesView({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 animate-view-enter">
       {/* Header + Quantity Presets */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div>
@@ -422,11 +431,23 @@ export function BusinessesView({
 
       {/* Catalog List */}
       {pageBusinesses.length === 0 ? (
-        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-8 text-center space-y-2">
+        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-8 text-center space-y-3">
           <p className="text-base font-semibold text-white">No matching businesses</p>
           <p className="text-sm text-slate-400">
             Adjust your industry filter, status filter, or search query.
           </p>
+          <button
+            type="button"
+            onClick={() => {
+              setIndustryFilter('all');
+              setStatusFilter('all');
+              setSearchQuery('');
+              setPage(1);
+            }}
+            className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors cursor-pointer"
+          >
+            Reset Filters
+          </button>
         </div>
       ) : (
         <div className="space-y-3">
@@ -568,4 +589,4 @@ export function BusinessesView({
       )}
     </div>
   );
-}
+});

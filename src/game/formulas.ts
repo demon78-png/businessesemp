@@ -25,9 +25,16 @@ import { COMPENSATION_POLICIES } from './hrCatalog';
 import {
   COMPETITOR_PROFILES,
   PRICING_STANCE_CONFIG,
+  STRATEGIC_MA_TARGETS,
   getCompetitorDifficultyConfig,
   getCompetitorProfileById,
+  getStrategicMaTargetById,
 } from './competitorCatalog';
+import {
+  LEGACY_SEAL_BONUS_PCT,
+  MASTERY_TIERS,
+  getMasteryTierById,
+} from './masteryCatalog';
 import { getNextRankForXp, getRankForXp } from './progressionCatalog';
 import { BASE_RP_PER_SEC, RESEARCH_NODES } from './researchCatalog';
 import type {
@@ -40,11 +47,15 @@ import type {
   CountryMarketDefinition,
   DepartmentId,
   EmployeeRecord,
+  EmpireMasterySummary,
+  ExecutiveRoleCode,
   GameState,
   GlobalExpansionSummary,
   HRModifiersSummary,
   MarketBranchRecord,
   MarketFinancialSummary,
+  MasteryRequirementCheck,
+  MasteryTierEvaluation,
   ObjectiveDefinition,
   OfflineEarningsSummary,
   PlayerRankDefinition,
@@ -52,6 +63,7 @@ import type {
   ResearchModifiersSummary,
   ResearchNodeDefinition,
 } from '../types/game';
+import type { EmpireSyncSnapshot } from '../types/multiplayer';
 
 /**
  * Computes exact cost for purchasing `quantity` units starting from `owned` units.
@@ -564,13 +576,76 @@ export function calculateAssignedBusinessHRMultiplier(
   return 1 + bonus;
 }
 
+export function calculatePlayerMaBonus(state: GameState): {
+  targetCount: number;
+  rivalCount: number;
+  totalAcquisitions: number;
+  revenueBonusPct: number;
+  revenueBonusMultiplier: number;
+  estimatedMaAssetValue: number;
+} {
+  const targetIds = state.competitors?.playerAcquiredTargets ?? [];
+  const rivalIds = state.competitors?.acquiredRivalIds ?? [];
+
+  let targetBonusPct = 0;
+  let targetAssetValue = 0;
+  const seenTargets = new Set<string>();
+  for (const id of targetIds) {
+    if (seenTargets.has(id)) continue;
+    const def = getStrategicMaTargetById(id);
+    if (def) {
+      seenTargets.add(id);
+      targetBonusPct += def.revenueBonusPct;
+      targetAssetValue += def.valuation * 0.55;
+    }
+  }
+
+  const uniqueRivals = new Set(rivalIds);
+  const rivalBonusPct = uniqueRivals.size * 12;
+  const revenueBonusPct = targetBonusPct + rivalBonusPct;
+
+  return {
+    targetCount: seenTargets.size,
+    rivalCount: uniqueRivals.size,
+    totalAcquisitions: seenTargets.size + uniqueRivals.size,
+    revenueBonusPct,
+    revenueBonusMultiplier: 1 + revenueBonusPct / 100,
+    estimatedMaAssetValue: Math.round((targetAssetValue + uniqueRivals.size * 50_000) * 100) / 100,
+  };
+}
+
+export function calculateLegacyMasteryMultiplier(state: GameState): {
+  claimedSealsCount: number;
+  legacyMultiplier: number;
+} {
+  const claimedIds = state.progression?.claimedMasteryTiers ?? [];
+  let seals = 0;
+  const seen = new Set<string>();
+  for (const id of claimedIds) {
+    if (seen.has(id)) continue;
+    const def = getMasteryTierById(id);
+    if (def) {
+      seen.add(id);
+      seals += def.sealsReward;
+    }
+  }
+  return {
+    claimedSealsCount: seals,
+    legacyMultiplier: 1 + (seals * LEGACY_SEAL_BONUS_PCT) / 100,
+  };
+}
+
 export function getGlobalIncomeMultiplier(state: GameState): number {
   const rankSummary = calculateRankSummary(state);
   const researchMods = calculateResearchModifiers(state);
+  const maBonus = calculatePlayerMaBonus(state);
+  const legacy = calculateLegacyMasteryMultiplier(state);
   let mult =
     getPrestigeMultiplier(state.prestigePoints) *
     rankSummary.incomeBonusMultiplier *
-    researchMods.revenueMultiplier;
+    researchMods.revenueMultiplier *
+    maBonus.revenueBonusMultiplier *
+    legacy.legacyMultiplier;
   for (const upgrade of ORIGINAL_UPGRADES) {
     if (upgrade.kind === 'global_multiplier' && state.upgrades[upgrade.id]) {
       mult *= upgrade.value;
@@ -1086,7 +1161,8 @@ export function calculateTotalAssets(state: GameState): number {
   const investments = calculateInvestmentPortfolioValue(state);
   const businessAssets = calculateBusinessAssetsValue(state);
   const branchAssets = calculateGlobalExpansionSummary(state).branchAssetValue;
-  return Math.round((state.cash + bank + investments + businessAssets + branchAssets) * 100) / 100;
+  const maAssets = calculatePlayerMaBonus(state).estimatedMaAssetValue;
+  return Math.round((state.cash + bank + investments + businessAssets + branchAssets + maAssets) * 100) / 100;
 }
 
 export function calculateNetWorth(state: GameState): number {
@@ -1335,6 +1411,14 @@ export function calculateCompetitorNetWorth(comp: CompetitorState): number {
   return Math.round((comp.cash + assetValue) * 100) / 100;
 }
 
+export function calculateRivalBuyoutCost(rival: CompetitorState): number {
+  const rivalWorth = calculateCompetitorNetWorth(rival);
+  return Math.max(
+    25_000,
+    Math.round((rivalWorth * 2.25 + rival.revenuePerSec * 120) * 100) / 100
+  );
+}
+
 export function calculateMarketCompetitionSummary(state: GameState): {
   difficultyConfig: CompetitorDifficultyConfig;
   playerPricingStance: PricingStance;
@@ -1364,6 +1448,7 @@ export function calculateMarketCompetitionSummary(state: GameState): {
   const playerMarkets = Object.values(state.global?.markets ?? {}).filter(
     (m) => m.unlocked
   ).length;
+  const playerAcqCount = calculatePlayerMaBonus(state).totalAcquisitions;
 
   const playerVolume =
     (playerGrossRev + (playerUnits > 0 ? 0.5 : 0)) *
@@ -1371,14 +1456,17 @@ export function calculateMarketCompetitionSummary(state: GameState): {
 
   const rivals = compState?.rivals ?? [];
   const rivalVolumes = rivals.map((r) => {
-    const rev = calculateCompetitorRevenuePerSec(
-      r,
-      difficultyConfig,
-      state.finance?.macro?.demandMultiplier ?? 1
-    );
+    const acquired = Boolean(r.acquiredByPlayer);
+    const rev = acquired
+      ? 0
+      : calculateCompetitorRevenuePerSec(
+          r,
+          difficultyConfig,
+          state.finance?.macro?.demandMultiplier ?? 1
+        );
     const weight =
       PRICING_STANCE_CONFIG[r.pricingStance]?.shareWeightMultiplier ?? 1;
-    return { rival: r, rev, volume: rev * weight };
+    return { rival: r, rev, volume: acquired ? 0 : rev * weight, acquired };
   });
 
   const totalVolume = Math.max(
@@ -1400,11 +1488,12 @@ export function calculateMarketCompetitionSummary(state: GameState): {
       employees: playerEmployees,
       researchLevel: playerResearch,
       marketsUnlocked: Math.max(1, playerMarkets),
-      acquisitions: 0,
+      acquisitions: playerAcqCount,
       pricingStance: playerPricingStance,
       marketSharePct: Math.round((playerVolume / totalVolume) * 1000) / 10,
+      acquiredByPlayer: false,
     },
-    ...rivalVolumes.map(({ rival, rev, volume }) => {
+    ...rivalVolumes.map(({ rival, rev, volume, acquired }) => {
       const profile =
         getCompetitorProfileById(rival.id) ?? COMPETITOR_PROFILES[0];
       return {
@@ -1412,7 +1501,7 @@ export function calculateMarketCompetitionSummary(state: GameState): {
         name: profile.name,
         isPlayer: false,
         archetype: profile.archetype,
-        netWorth: calculateCompetitorNetWorth(rival),
+        netWorth: acquired ? 0 : calculateCompetitorNetWorth(rival),
         revenuePerSec: rev,
         unitsOwned: rival.unitsOwned,
         employees: rival.employees,
@@ -1420,13 +1509,17 @@ export function calculateMarketCompetitionSummary(state: GameState): {
         marketsUnlocked: rival.marketsUnlocked,
         acquisitions: rival.acquisitions,
         pricingStance: rival.pricingStance,
-        marketSharePct: Math.round((volume / totalVolume) * 1000) / 10,
+        marketSharePct: acquired ? 0 : Math.round((volume / totalVolume) * 1000) / 10,
+        acquiredByPlayer: acquired,
       };
     }),
   ];
 
   const rankings: CompetitorRankingEntry[] = rawEntries
     .sort((a, b) => {
+      if (Boolean(a.acquiredByPlayer) !== Boolean(b.acquiredByPlayer)) {
+        return a.acquiredByPlayer ? 1 : -1;
+      }
       if (Math.abs(b.netWorth - a.netWorth) > 0.01) {
         return b.netWorth - a.netWorth;
       }
@@ -1448,3 +1541,123 @@ export function calculateMarketCompetitionSummary(state: GameState): {
   };
 }
 
+export function calculateMasterySummary(state: GameState): EmpireMasterySummary {
+  const compSummary = calculateMarketCompetitionSummary(state);
+  const netWorth = compSummary.playerEntry.netWorth;
+  const globalSummary = calculateGlobalExpansionSummary(state);
+  const researchCount = Object.values(state.research?.unlockedNodes ?? {}).filter(Boolean).length;
+  const rankSummary = calculateRankSummary(state);
+  const maBonus = calculatePlayerMaBonus(state);
+
+  const execRoles = new Set<ExecutiveRoleCode>();
+  for (const emp of state.hr?.employees ?? []) {
+    if (emp.isExecutive && emp.executiveCode) {
+      execRoles.add(emp.executiveCode);
+    }
+  }
+
+  const claimedSet = new Set(state.progression?.claimedMasteryTiers ?? []);
+
+  const tierEvaluations: MasteryTierEvaluation[] = MASTERY_TIERS.map((def) => {
+    let checks: MasteryRequirementCheck[] = [];
+    if (def.id === 'tier_market_contender') {
+      const rank1 = compSummary.playerEntry.rank === 1 && compSummary.playerEntry.unitsOwned > 0;
+      const worth10m = netWorth >= 10_000_000;
+      checks = [
+        {
+          label: 'Hold #1 Global Rank OR reach $10.00M Net Worth',
+          met: rank1 || worth10m,
+        },
+      ];
+    } else if (def.id === 'tier_global_hegemon') {
+      checks = [
+        {
+          label: `Unlock all ${COUNTRY_MARKETS.length} global markets (${globalSummary.unlockedMarketsCount}/${COUNTRY_MARKETS.length})`,
+          met: globalSummary.unlockedMarketsCount >= COUNTRY_MARKETS.length,
+        },
+        {
+          label: `Operate 10+ active branches (${globalSummary.totalBranchesCount}/10)`,
+          met: globalSummary.totalBranchesCount >= 10,
+        },
+      ];
+    } else if (def.id === 'tier_industrial_sovereign') {
+      checks = [
+        {
+          label: `Unlock 12+ R&D tech nodes (${researchCount}/12)`,
+          met: researchCount >= 12,
+        },
+        {
+          label: `Staff all 5 C-Suite roles (${execRoles.size}/5)`,
+          met: execRoles.size >= 5,
+        },
+        {
+          label: `Reach Corporate Rank 8+ (Rank ${rankSummary.currentRank.rank}/8)`,
+          met: rankSummary.currentRank.rank >= 8,
+        },
+      ];
+    } else {
+      checks = [
+        {
+          label: `Acquire 1+ AI Rival Conglomerate (${maBonus.rivalCount}/1)`,
+          met: maBonus.rivalCount >= 1,
+        },
+        {
+          label: `Control 35%+ Global Market Share (${compSummary.playerEntry.marketSharePct.toFixed(1)}%)`,
+          met: compSummary.playerEntry.marketSharePct >= 35,
+        },
+        {
+          label: 'Reach $50.00M+ Net Worth OR 3+ Prestige Points',
+          met: netWorth >= 50_000_000 || state.prestigePoints >= 3,
+        },
+      ];
+    }
+
+    const metCount = checks.filter((c) => c.met).length;
+    const unlocked = checks.length > 0 && metCount === checks.length;
+    const claimed = claimedSet.has(def.id);
+
+    return {
+      definition: def,
+      unlocked,
+      claimed,
+      progressPct: checks.length > 0 ? Math.round((metCount / checks.length) * 100) : 0,
+      checks,
+    };
+  });
+
+  const legacy = calculateLegacyMasteryMultiplier(state);
+  const supremeTier = tierEvaluations.find((t) => t.definition.id === 'tier_supreme_conglomerate');
+
+  return {
+    tiers: tierEvaluations,
+    unlockedCount: tierEvaluations.filter((t) => t.unlocked || t.claimed).length,
+    claimedCount: tierEvaluations.filter((t) => t.claimed).length,
+    claimedSealsCount: legacy.claimedSealsCount,
+    legacyMultiplier: legacy.legacyMultiplier,
+    isSupremeVictoryUnlocked: Boolean(supremeTier?.unlocked || supremeTier?.claimed),
+  };
+}
+
+export function buildEmpireSyncSnapshot(state: GameState): EmpireSyncSnapshot {
+  const netWorth = calculateNetWorth(state);
+  const incomePerSec = calculateTotalIncomePerSec(state);
+  const businessesOwnedCount = Object.values(state.businesses).reduce(
+    (sum, b) => sum + b.owned,
+    0
+  );
+  const rankSummary = calculateRankSummary(state);
+
+  return {
+    cash: Math.round(state.cash * 100) / 100,
+    bankBalance: Math.round(state.finance.bankBalance * 100) / 100,
+    netWorth: Math.round(netWorth * 100) / 100,
+    incomePerSec: Math.round(incomePerSec * 100) / 100,
+    runEarnings: Math.round(state.runEarnings * 100) / 100,
+    lifetimeEarnings: Math.round(state.lifetimeEarnings * 100) / 100,
+    totalClicks: Math.floor(state.totalClicks),
+    businessesOwnedCount: Math.floor(businessesOwnedCount),
+    prestigePoints: Math.floor(state.prestigePoints),
+    rankXp: Math.floor(rankSummary.xp),
+    playTimeSeconds: Math.round(state.playTimeSeconds * 100) / 100,
+  };
+}

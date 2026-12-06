@@ -1,0 +1,492 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: Global Security & Validation Primitives
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidUsername(name) {
+      return name is string && name.size() >= 3 && name.size() <= 24 && name.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsernameLower(name) {
+      return name is string && name.size() >= 3 && name.size() <= 24 && name.matches('^[a-z0-9_\\-]+$');
+    }
+
+    function isValidLeague(league) {
+      return league in ['bronze', 'silver', 'gold', 'platinum', 'diamond'];
+    }
+
+    function isAllianceMember(allianceId) {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/alliances/$(allianceId)/members/$(request.auth.uid));
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // -------------------------------------------------------------------------
+    function isValidUserPublicProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'username', 'usernameLower', 'displayName', 'companyName',
+          'allianceId', 'allianceTag', 'online', 'lastActiveAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'username', 'usernameLower', 'displayName', 'companyName',
+          'allianceId', 'allianceTag', 'online', 'lastActiveAt', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && isValidUsername(data.username)
+        && isValidUsernameLower(data.usernameLower)
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 40
+        && data.companyName is string && data.companyName.size() >= 2 && data.companyName.size() <= 40
+        && data.allianceId is string && (data.allianceId == '' || isValidId(data.allianceId))
+        && data.allianceTag is string && data.allianceTag.size() <= 5
+        && data.online is bool
+        && data.lastActiveAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCloudEmpireSave(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'revision', 'schemaVersion', 'clientSavedAt', 'summary', 'state', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'revision', 'schemaVersion', 'clientSavedAt', 'summary', 'state', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == userId
+        && data.revision is int && data.revision >= 1
+        && data.schemaVersion is int && data.schemaVersion == 2
+        && data.clientSavedAt is number && data.clientSavedAt >= 0
+        && data.summary is map
+        && data.summary.keys().hasAll(['cash', 'netWorth', 'incomePerSec', 'totalBusinessesOwned', 'prestigePoints'])
+        && data.summary.keys().hasOnly(['cash', 'netWorth', 'incomePerSec', 'totalBusinessesOwned', 'prestigePoints'])
+        && data.summary.cash is number && data.summary.cash >= 0 && data.summary.cash <= 1000000000000000000.0
+        && data.summary.netWorth is number && data.summary.netWorth >= 0 && data.summary.netWorth <= 1000000000000000000.0
+        && data.summary.incomePerSec is number && data.summary.incomePerSec >= 0 && data.summary.incomePerSec <= 1000000000000000.0
+        && data.summary.totalBusinessesOwned is int && data.summary.totalBusinessesOwned >= 0 && data.summary.totalBusinessesOwned <= 10000000
+        && data.summary.prestigePoints is int && data.summary.prestigePoints >= 0 && data.summary.prestigePoints <= 10000000
+        && data.state is map
+        && data.state.version == 2
+        && data.state.cash is number && data.state.cash >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUsernameClaim(data, usernameLower) {
+      return data.keys().hasAll(['uid', 'username', 'usernameLower', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'username', 'usernameLower', 'createdAt'])
+        && data.uid == request.auth.uid
+        && isValidUsername(data.username)
+        && isValidUsernameLower(data.usernameLower)
+        && data.usernameLower == usernameLower
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data, entryId) {
+      return data.keys().hasAll([
+          'uid', 'username', 'companyName', 'league', 'netWorth', 'incomePerSec',
+          'businessesOwned', 'prestigePoints', 'allianceTag', 'online', 'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'username', 'companyName', 'league', 'netWorth', 'incomePerSec',
+          'businessesOwned', 'prestigePoints', 'allianceTag', 'online', 'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == entryId
+        && data.uid == request.auth.uid
+        && isValidUsername(data.username)
+        && data.companyName is string && data.companyName.size() >= 2 && data.companyName.size() <= 40
+        && isValidLeague(data.league)
+        && data.netWorth is number && data.netWorth >= 0 && data.netWorth <= 1000000000000000000.0
+        && data.incomePerSec is number && data.incomePerSec >= 0 && data.incomePerSec <= 1000000000000000.0
+        && data.businessesOwned is int && data.businessesOwned >= 0 && data.businessesOwned <= 10000000
+        && data.prestigePoints is int && data.prestigePoints >= 0 && data.prestigePoints <= 10000000
+        && data.allianceTag is string && data.allianceTag.size() <= 5
+        && data.online is bool
+        && data.isPublic is bool && data.isPublic == true
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFriendRequest(data) {
+      return data.keys().hasAll([
+          'fromUserId', 'toUserId', 'fromUsername', 'toUsername', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'fromUserId', 'toUserId', 'fromUsername', 'toUsername', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.fromUserId)
+        && isValidId(data.toUserId)
+        && data.fromUserId != data.toUserId
+        && isValidUsername(data.fromUsername)
+        && isValidUsername(data.toUsername)
+        && data.status in ['pending', 'accepted']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAlliance(data) {
+      return data.keys().hasAll([
+          'name', 'tag', 'description', 'leaderUserId', 'memberCount', 'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'tag', 'description', 'leaderUserId', 'memberCount', 'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 3 && data.name.size() <= 32
+        && data.tag is string && data.tag.size() >= 2 && data.tag.size() <= 5 && data.tag.matches('^[A-Z0-9]{2,5}$')
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 140
+        && isValidId(data.leaderUserId)
+        && data.memberCount is int && data.memberCount >= 1 && data.memberCount <= 25
+        && data.isPublic is bool && data.isPublic == true
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAllianceMember(data, allianceId, memberId) {
+      return data.keys().hasAll(['userId', 'allianceId', 'username', 'role', 'joinedAt'])
+        && data.keys().hasOnly(['userId', 'allianceId', 'username', 'role', 'joinedAt'])
+        && data.userId == memberId
+        && data.userId == request.auth.uid
+        && data.allianceId == allianceId
+        && isValidUsername(data.username)
+        && data.role in ['leader', 'member']
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidAllianceMessage(data, allianceId) {
+      return data.keys().hasAll(['userId', 'allianceId', 'username', 'text', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'allianceId', 'username', 'text', 'createdAt'])
+        && data.userId == request.auth.uid
+        && data.allianceId == allianceId
+        && isValidUsername(data.username)
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 280
+        && data.createdAt is timestamp;
+    }
+
+    function isValidEventParticipation(data, userId) {
+      return data.keys().hasAll(['userId', 'username', 'score', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'username', 'score', 'createdAt', 'updatedAt'])
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && isValidUsername(data.username)
+        && data.score is number && data.score >= 0 && data.score <= 1000000000000000.0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Match Rules
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPublicProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().lastActiveAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPublicProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'companyName', 'allianceId', 'allianceTag', 'online', 'lastActiveAt', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // Isolated PII
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'info' && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(docId) && docId == 'info' && isOwner(userId);
+      }
+
+      // Owner-only Cloud Save with optimistic revision locking
+      match /saves/{saveId} {
+        allow get: if isValidId(userId) && isValidId(saveId) && saveId == 'empire' && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isValidId(userId)
+          && isValidId(saveId)
+          && saveId == 'empire'
+          && isOwner(userId)
+          && isValidCloudEmpireSave(incoming(), userId)
+          && incoming().revision == 1
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId)
+          && isValidId(saveId)
+          && saveId == 'empire'
+          && isOwner(userId)
+          && isValidCloudEmpireSave(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().revision == existing().revision + 1
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'revision', 'schemaVersion', 'clientSavedAt', 'summary', 'state', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(userId) && isValidId(saveId) && saveId == 'empire' && isOwner(userId);
+      }
+    }
+
+    // Unique Username Index (point-get only, no listing/scraping)
+    match /usernames/{usernameLower} {
+      allow get: if isVerifiedUser() && isValidId(usernameLower);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(usernameLower)
+        && isValidUsernameLower(usernameLower)
+        && isValidUsernameClaim(incoming(), usernameLower)
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(usernameLower) && existing().uid == request.auth.uid;
+    }
+
+    // Verified Non-PII Global Leaderboard Entries
+    match /leaderboardEntries/{entryId} {
+      allow get: if isVerifiedUser() && isValidId(entryId) && existing().isPublic == true;
+      allow list: if isVerifiedUser() && existing().isPublic == true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(entryId)
+        && entryId == request.auth.uid
+        && isValidLeaderboardEntry(incoming(), entryId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(entryId)
+        && entryId == request.auth.uid
+        && isValidLeaderboardEntry(incoming(), entryId)
+        && incoming().uid == existing().uid
+        && incoming().username == existing().username
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'companyName', 'league', 'netWorth', 'incomePerSec',
+          'businessesOwned', 'prestigePoints', 'allianceTag', 'online', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() && isValidId(entryId) && entryId == request.auth.uid;
+    }
+
+    // Participant-scoped Friend Requests
+    match /friendRequests/{requestId} {
+      allow get: if isVerifiedUser()
+        && isValidId(requestId)
+        && (existing().fromUserId == request.auth.uid || existing().toUserId == request.auth.uid);
+
+      allow list: if isVerifiedUser()
+        && (existing().fromUserId == request.auth.uid || existing().toUserId == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidFriendRequest(incoming())
+        && incoming().fromUserId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(incoming().toUserId));
+
+      allow update: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidFriendRequest(incoming())
+        && existing().toUserId == request.auth.uid
+        && existing().status == 'pending'
+        && incoming().status == 'accepted'
+        && incoming().fromUserId == existing().fromUserId
+        && incoming().toUserId == existing().toUserId
+        && incoming().fromUsername == existing().fromUsername
+        && incoming().toUsername == existing().toUsername
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(requestId)
+        && (existing().fromUserId == request.auth.uid || existing().toUserId == request.auth.uid);
+    }
+
+    // Cooperative Alliances + Atomic Batch Memberships & Member-Only Chat
+    match /alliances/{allianceId} {
+      allow get: if isVerifiedUser() && isValidId(allianceId) && existing().isPublic == true;
+      allow list: if isVerifiedUser() && existing().isPublic == true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(allianceId)
+        && isValidAlliance(incoming())
+        && incoming().leaderUserId == request.auth.uid
+        && incoming().memberCount == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/alliances/$(allianceId)/members/$(request.auth.uid));
+
+      allow update: if isVerifiedUser()
+        && isValidId(allianceId)
+        && isValidAlliance(incoming())
+        && incoming().name == existing().name
+        && incoming().tag == existing().tag
+        && incoming().leaderUserId == existing().leaderUserId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Leader edits alliance description
+          (
+            existing().leaderUserId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['description', 'updatedAt'])
+          )
+          // Action 2: Player joins alliance atomically with member doc
+          || (
+            !exists(/databases/$(database)/documents/alliances/$(allianceId)/members/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/alliances/$(allianceId)/members/$(request.auth.uid))
+            && incoming().memberCount == existing().memberCount + 1
+            && existing().memberCount < 25
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt'])
+          )
+          // Action 3: Member leaves alliance atomically removing member doc
+          || (
+            exists(/databases/$(database)/documents/alliances/$(allianceId)/members/$(request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/alliances/$(allianceId)/members/$(request.auth.uid))
+            && incoming().memberCount == existing().memberCount - 1
+            && existing().memberCount > 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(allianceId)
+        && existing().leaderUserId == request.auth.uid
+        && existing().memberCount <= 1;
+
+      match /members/{memberId} {
+        allow get: if isValidId(allianceId) && isValidId(memberId) && (isOwner(memberId) || isAllianceMember(allianceId));
+        allow list: if isVerifiedUser() && isAllianceMember(allianceId);
+
+        allow create: if isValidId(allianceId)
+          && isValidId(memberId)
+          && isOwner(memberId)
+          && isValidAllianceMember(incoming(), allianceId, memberId)
+          && incoming().joinedAt == request.time
+          && (
+            (incoming().role == 'leader' && getAfter(/databases/$(database)/documents/alliances/$(allianceId)).data.leaderUserId == request.auth.uid)
+            || (incoming().role == 'member' && exists(/databases/$(database)/documents/alliances/$(allianceId)))
+          );
+
+        allow update: if false;
+        allow delete: if isValidId(allianceId) && isValidId(memberId) && isOwner(memberId);
+      }
+
+      match /messages/{messageId} {
+        allow get: if isValidId(allianceId) && isValidId(messageId) && isAllianceMember(allianceId);
+        allow list: if isVerifiedUser() && isAllianceMember(allianceId);
+
+        allow create: if isValidId(allianceId)
+          && isValidId(messageId)
+          && isAllianceMember(allianceId)
+          && isValidAllianceMessage(incoming(), allianceId)
+          && incoming().createdAt == request.time;
+
+        allow update, delete: if false;
+      }
+    }
+
+    // Competitive Events (Server-Protected Event Definitions + Owner Participation)
+    match /events/{eventId} {
+      allow get: if isVerifiedUser() && isValidId(eventId) && existing().active == true;
+      allow list: if isVerifiedUser() && existing().active == true;
+      allow write: if false;
+
+      match /entries/{userId} {
+        allow get: if isValidId(eventId) && isValidId(userId) && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isValidId(eventId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && isValidEventParticipation(incoming(), userId)
+          && exists(/databases/$(database)/documents/events/$(eventId))
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(eventId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && isValidEventParticipation(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().score >= existing().score
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['score', 'updatedAt']);
+
+        allow delete: if isValidId(eventId) && isValidId(userId) && isOwner(userId);
+      }
+    }
+  }
+}

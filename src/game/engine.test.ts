@@ -26,13 +26,19 @@ import {
 import {
   COMPETITOR_DIFFICULTIES,
   COMPETITOR_PROFILES,
+  STRATEGIC_MA_TARGETS,
 } from './competitorCatalog';
+import { MASTERY_TIERS } from './masteryCatalog';
 import {
   RESEARCH_BRANCHES,
   RESEARCH_GRANTS,
   RESEARCH_NODES,
 } from './researchCatalog';
 import {
+  acknowledgeConglomerateVictory,
+  acquireRivalConglomerate,
+  acquireStrategicTarget,
+  applyMultiplayerWalletAdjustment,
   assignBusinessStaff,
   assignEmployeeToBusiness,
   buyBusiness,
@@ -40,6 +46,7 @@ import {
   buyInvestment,
   buyUpgrade,
   claimAchievement,
+  claimMasteryTier,
   claimObjective,
   claimOfflineEarnings,
   closeMarketBranch,
@@ -74,6 +81,7 @@ import {
   withdrawFromBank,
 } from './engine';
 import {
+  buildEmpireSyncSnapshot,
   calculateBorrowingLimit,
   calculateBranchFinancialReport,
   calculateBranchOpenCost,
@@ -83,15 +91,19 @@ import {
   calculateEmployeeProductivity,
   calculateGlobalExpansionSummary,
   calculateHRModifiers,
+  calculateLegacyMasteryMultiplier,
   calculateMarketCompetitionSummary,
   calculateMarketLicenseCost,
+  calculateMasterySummary,
   calculateMaxAffordableQuantity,
   calculateNetWorth,
   calculateOfflineEarnings,
   calculateOfflineEfficiency,
   calculatePayrollPerSec,
+  calculatePlayerMaBonus,
   calculateRankSummary,
   calculateResearchModifiers,
+  calculateRivalBuyoutCost,
   calculateTaxPerSec,
   calculateTotalAssets,
   calculateTotalGrossRevenuePerSec,
@@ -875,6 +887,280 @@ test('Milestone 7 AI Competitors have 5 difficulty levels, simulate expansions/h
   assert.equal(loaded.state.competitors.rivals[0].unitsOwned, state.competitors.rivals[0].unitsOwned);
 });
 
+test('17. Multiplayer sync snapshot builder and wallet adjustment settlements work cleanly', () => {
+  let state = createInitialState(1_000);
+  state = {
+    ...state,
+    cash: 250_000,
+    lifetimeEarnings: 350_000,
+    runEarnings: 350_000,
+    research: {
+      ...state.research,
+      researchPoints: 400,
+    },
+  };
+  state = buyBusiness(state, 'lemonade', 10, 1_100).state;
 
+  const snapshot = buildEmpireSyncSnapshot(state);
+  assert.ok(snapshot.netWorth > 200_000, 'Expected netWorth in snapshot to exceed 200k');
+  assert.ok(snapshot.cash > 0, 'Expected cash in snapshot to be positive');
+  assert.equal(snapshot.businessesOwnedCount, 10);
+  assert.ok(snapshot.incomePerSec > 0, 'Expected positive incomePerSec in snapshot');
 
+  // Positive settlement increases cash and researchPoints and logs a multiplayer_syndicate transaction
+  const positiveRes = applyMultiplayerWalletAdjustment(
+    state,
+    50_000,
+    120,
+    'Alliance syndicate settlement',
+    2_000
+  );
+  assert.equal(positiveRes.ok, true);
+  assert.equal(positiveRes.state.cash, state.cash + 50_000);
+  assert.equal(
+    positiveRes.state.research.researchPoints,
+    state.research.researchPoints + 120
+  );
+  assert.equal(
+    positiveRes.state.finance.transactions[0]?.category,
+    'multiplayer_syndicate'
+  );
+  assert.equal(positiveRes.state.finance.transactions[0]?.amount, 50_000);
+
+  // Negative settlement clamps safely at 0 without going negative
+  const negativeRes = applyMultiplayerWalletAdjustment(
+    positiveRes.state,
+    -999_999_999,
+    0,
+    'Capital transfer outgoing',
+    3_000
+  );
+  assert.equal(negativeRes.ok, true);
+  assert.equal(negativeRes.state.cash, 0);
+  assert.equal(
+    negativeRes.state.finance.transactions[0]?.category,
+    'multiplayer_syndicate'
+  );
+  assert.ok((negativeRes.state.finance.transactions[0]?.amount ?? 0) < 0);
+});
+
+test('18. Milestone 10 player strategic M&A targets and AI rival buyouts boost synergy and consolidate rivals', () => {
+  assert.equal(STRATEGIC_MA_TARGETS.length, 8);
+
+  let state = createInitialState(1_000);
+  state = {
+    ...state,
+    cash: 25_000_000,
+    lifetimeEarnings: 25_000_000,
+    runEarnings: 25_000_000,
+  };
+  state = buyBusiness(state, 'lemonade', 25, 1_100).state;
+
+  const revBefore = calculateTotalGrossRevenuePerSec(state);
+  const firstTarget = STRATEGIC_MA_TARGETS[0];
+
+  // Duplicate / unaffordable guard checks
+  const poorState = { ...state, cash: 100 };
+  assert.equal(acquireStrategicTarget(poorState, firstTarget.id, 1_200).ok, false);
+
+  const acqRes = acquireStrategicTarget(state, firstTarget.id, 1_300);
+  assert.equal(acqRes.ok, true);
+  state = acqRes.state;
+  assert.equal(acquireStrategicTarget(state, firstTarget.id, 1_400).ok, false);
+
+  const maBonusAfterTarget = calculatePlayerMaBonus(state);
+  assert.equal(maBonusAfterTarget.targetCount, 1);
+  assert.ok(maBonusAfterTarget.revenueBonusMultiplier > 1);
+  assert.ok(calculateTotalGrossRevenuePerSec(state) > revBefore);
+  assert.equal(state.finance.transactions[0]?.category, 'corporate_ma');
+
+  // Buyout smallest AI rival conglomerate (player Net Worth exceeds rival Net Worth)
+  const targetRival = state.competitors.rivals[state.competitors.rivals.length - 1];
+  const buyoutCost = calculateRivalBuyoutCost(targetRival);
+  assert.ok(buyoutCost >= 25_000);
+
+  const lowWorthState = {
+    ...state,
+    cash: 100,
+    businesses: createInitialState(1_000).businesses,
+    competitors: {
+      ...state.competitors,
+      playerAcquiredTargets: [],
+    },
+  };
+  assert.equal(acquireRivalConglomerate(lowWorthState, targetRival.id, 1_500).ok, false);
+
+  const rivalRes = acquireRivalConglomerate(state, targetRival.id, 1_600);
+  assert.equal(rivalRes.ok, true);
+  state = rivalRes.state;
+  assert.equal(acquireRivalConglomerate(state, targetRival.id, 1_700).ok, false);
+
+  // Rival is consolidated: zero independent share/revenue, sorted with Acquired flag, immune to tick growth
+  const compSummary = calculateMarketCompetitionSummary(state);
+  const acquiredEntry = compSummary.rankings.find((r) => r.id === targetRival.id)!;
+  assert.equal(acquiredEntry.acquiredByPlayer, true);
+  assert.equal(acquiredEntry.revenuePerSec, 0);
+  assert.equal(acquiredEntry.marketSharePct, 0);
+  assert.equal(compSummary.playerEntry.acquisitions, 2);
+
+  state = tickSimulation(state, 30, 32_000);
+  const acquiredRivalAfterTick = state.competitors.rivals.find((r) => r.id === targetRival.id)!;
+  assert.equal(acquiredRivalAfterTick.acquiredByPlayer, true);
+  assert.equal(acquiredRivalAfterTick.revenuePerSec, 0);
+});
+
+test('19. Milestone 10 Sovereign Mastery tiers, Legacy multipliers, victory acknowledgement, and storage persistence', () => {
+  assert.equal(MASTERY_TIERS.length, 4);
+
+  let state = createInitialState(1_000);
+  state = {
+    ...state,
+    cash: 1_500_000_000,
+    lifetimeEarnings: 1_500_000_000,
+    runEarnings: 1_500_000_000,
+    prestigePoints: 5,
+    businesses: {
+      ...state.businesses,
+      lemonade: { ...state.businesses.lemonade, owned: 120 },
+      tech_giant: { ...state.businesses.tech_giant, owned: 15 },
+    },
+    progression: {
+      ...state.progression,
+      xp: 25_000,
+    },
+  };
+
+  // Acquire one rival to help clear Market Contender & Supreme Conglomerate criteria
+  const targetRival = state.competitors.rivals[state.competitors.rivals.length - 1];
+  const rivalBuyout = acquireRivalConglomerate(state, targetRival.id, 2_000);
+  assert.equal(rivalBuyout.ok, true);
+  state = rivalBuyout.state;
+
+  const masteryBeforeClaim = calculateMasterySummary(state);
+  assert.equal(masteryBeforeClaim.isSupremeVictoryUnlocked, true);
+  assert.equal(masteryBeforeClaim.legacyMultiplier, 1);
+
+  const contenderClaim = claimMasteryTier(state, 'tier_market_contender', 2_500);
+  assert.equal(contenderClaim.ok, true);
+  state = contenderClaim.state;
+  assert.equal(claimMasteryTier(state, 'tier_market_contender', 2_600).ok, false);
+
+  const supremeClaim = claimMasteryTier(state, 'tier_supreme_conglomerate', 2_700);
+  assert.equal(supremeClaim.ok, true);
+  state = supremeClaim.state;
+
+  // 1 seal from contender + 2 seals from supreme = 3 seals = 1.15x permanent Legacy multiplier
+  const legacy = calculateLegacyMasteryMultiplier(state);
+  assert.equal(legacy.claimedSealsCount, 3);
+  assert.ok(Math.abs(legacy.legacyMultiplier - 1.15) < 1e-6);
+
+  // Victory acknowledgment toggles cleanly without touching other state
+  assert.equal(state.progression.victoryAcknowledged, false);
+  state = acknowledgeConglomerateVictory(state);
+  assert.equal(state.progression.victoryAcknowledged, true);
+
+  // Prestige preserves Sovereign Mastery seals & victory acknowledgement while resetting run M&A state
+  const prestigeRes = performPrestige(state, 5_000);
+  assert.equal(prestigeRes.ok, true);
+  const prestiged = prestigeRes.state;
+  assert.deepEqual(prestiged.progression.claimedMasteryTiers, state.progression.claimedMasteryTiers);
+  assert.equal(prestiged.progression.victoryAcknowledged, true);
+  assert.ok(Math.abs(calculateLegacyMasteryMultiplier(prestiged).legacyMultiplier - 1.15) < 1e-6);
+  assert.equal(prestiged.competitors.acquiredRivalIds?.length ?? 0, 0);
+
+  // LocalStorage round-trip retains M&A & Mastery fields safely
+  const storage = createMemoryStorage();
+  saveGameToStorage(storage, state, 6_000);
+  const reloaded = loadGameFromStorage(storage, 6_000);
+  assert.equal(reloaded.state.progression.victoryAcknowledged, true);
+  assert.deepEqual(
+    reloaded.state.progression.claimedMasteryTiers,
+    state.progression.claimedMasteryTiers
+  );
+  assert.deepEqual(
+    reloaded.state.competitors.acquiredRivalIds,
+    state.competitors.acquiredRivalIds
+  );
+});
+
+test('20. Regression checks: prestige objective baselines, liquidation staff unassignment, loan save sanitization, and M&A balance sheet', () => {
+  // 1) Prestige resets run-scoped daily/weekly baselines so objectives track fresh run progress cleanly
+  let state = {
+    ...createInitialState(1_000),
+    cash: 2_500_000,
+    runEarnings: 2_500_000,
+    lifetimeEarnings: 2_500_000,
+  };
+  state = buyBusiness(state, 'lemonade', 30, 1_100).state;
+  const specCand = state.hr.candidates.find((c) => !c.isExecutive)!;
+  state = hireEmployee(state, specCand.id, 1_200).state;
+  const empId = state.hr.employees[0].id;
+  state = assignEmployeeToBusiness(state, empId, 'lemonade').state;
+
+  // Liquidating all 30 units clears HR employee assignment
+  const liquidated = sellBusinessUnits(state, 'lemonade', 30, 1_300);
+  assert.equal(liquidated.ok, true);
+  assert.equal(liquidated.state.businesses.lemonade.owned, 0);
+  assert.equal(liquidated.state.hr.employees[0].assignedBusinessId, null);
+
+  // Re-buy 20 units and simulate daily cycle rollover while owning 20 units, then Prestige
+  state = buyBusiness(liquidated.state, 'lemonade', 20, 1_400).state;
+  state = tickSimulation(state, 1, state.progression.dailyCycleStartAt + DAILY_CYCLE_MS + 1_000);
+  assert.equal(state.progression.dailyBaseline.totalUnits, 20);
+
+  const prestiged = performPrestige(state, 90_000_000);
+  assert.equal(prestiged.ok, true);
+  assert.equal(prestiged.state.progression.dailyBaseline.totalUnits, 0);
+  assert.equal(prestiged.state.progression.weeklyBaseline.totalUnits, 0);
+  assert.equal(prestiged.state.progression.dailyBaseline.employeesHired, 0);
+
+  const postPrestigePurchase = buyBusiness(
+    { ...prestiged.state, cash: 5_000 },
+    'lemonade',
+    15,
+    90_001_000
+  );
+  assert.equal(postPrestigePurchase.ok, true);
+  const dailyUnitsObj = DAILY_OBJECTIVES.find((o) => o.metric === 'units_owned')!;
+  const dailyEval = evaluateObjectiveProgress(dailyUnitsObj, postPrestigePurchase.state);
+  assert.equal(dailyEval.current, Math.min(dailyUnitsObj.target, 15));
+
+  // 2) Taking a loan does not inflate runEarnings or lifetimeEarnings after save/load
+  let loanState = {
+    ...createInitialState(1_000),
+    cash: 10_000,
+    runEarnings: 10_000,
+    lifetimeEarnings: 10_000,
+  };
+  const loanRes = takeLoan(loanState, 'loan_working_capital', 5_000, 1_500);
+  assert.equal(loanRes.ok, true);
+  loanState = loanRes.state;
+  assert.equal(loanState.cash, 15_000);
+  assert.equal(loanState.runEarnings, 10_000);
+  assert.equal(loanState.lifetimeEarnings, 10_000);
+
+  const storage = createMemoryStorage();
+  saveGameToStorage(storage, loanState, 2_000);
+  const loadedLoan = loadGameFromStorage(storage, 2_000).state;
+  assert.equal(loadedLoan.cash, 15_000);
+  assert.equal(loadedLoan.runEarnings, 10_000);
+  assert.equal(loadedLoan.lifetimeEarnings, 10_000);
+
+  // 3) Balance sheet includes M&A asset value inside totalAssets and netWorth
+  let maState = {
+    ...createInitialState(1_000),
+    cash: 500_000,
+    runEarnings: 500_000,
+    lifetimeEarnings: 500_000,
+  };
+  const target = STRATEGIC_MA_TARGETS[0];
+  maState = acquireStrategicTarget(maState, target.id, 1_600).state;
+  const maBonus = calculatePlayerMaBonus(maState);
+  assert.ok(maBonus.estimatedMaAssetValue > 0);
+  assert.equal(
+    calculateTotalAssets(maState),
+    Math.round((maState.cash + maBonus.estimatedMaAssetValue) * 100) / 100
+  );
+  assert.equal(calculateNetWorth(maState), calculateTotalAssets(maState));
+});
 

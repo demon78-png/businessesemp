@@ -47,9 +47,12 @@ import {
   MAX_COMPETITOR_MARKETS,
   MAX_COMPETITOR_RESEARCH_LEVEL,
   PRICING_STANCE_CONFIG,
+  STRATEGIC_MA_TARGETS,
   getCompetitorDifficultyConfig,
   getCompetitorProfileById,
+  getStrategicMaTargetById,
 } from './competitorCatalog';
+import { getMasteryTierById } from './masteryCatalog';
 import {
   DAILY_CYCLE_MS,
   WEEKLY_CYCLE_MS,
@@ -84,10 +87,12 @@ import {
   calculateGlobalExpansionSummary,
   calculateHRModifiers,
   calculateMarketLicenseCost,
+  calculateMasterySummary,
   calculateNetWorth,
   calculateOfflineEarnings,
   calculatePreTaxProfitPerSec,
   calculateResearchModifiers,
+  calculateRivalBuyoutCost,
   calculateSellRefund,
   calculateStaffAssignCost,
   calculateTotalGrossRevenuePerSec,
@@ -294,6 +299,8 @@ export function createInitialProgressionState(nowMs: number = Date.now()): Progr
     weeklyCycleStartAt: nowMs,
     dailyBaseline: { ...emptyBaseline },
     weeklyBaseline: { ...emptyBaseline },
+    claimedMasteryTiers: [],
+    victoryAcknowledged: false,
   };
 }
 
@@ -323,6 +330,7 @@ export function createInitialCompetitorsState(
       lastActionType: 'init',
       lastActionSummary: `Established headquarters in ${profile.headquarters} (${unitsOwned} units).`,
       lastActionAt: nowMs,
+      acquiredByPlayer: false,
     };
     draft.revenuePerSec = calculateCompetitorRevenuePerSec(draft, diffCfg, 1);
     draft.netWorth = calculateCompetitorNetWorth(draft);
@@ -335,6 +343,8 @@ export function createInitialCompetitorsState(
     rivals,
     activityLog: [],
     cycleCount: 0,
+    playerAcquiredTargets: [],
+    acquiredRivalIds: [],
   };
 }
 
@@ -1447,6 +1457,12 @@ export function sellBusinessUnits(
   );
   const nextOwned = current.owned - quantity;
   const remainingRatio = current.owned > 0 ? nextOwned / current.owned : 0;
+  const nextEmployees =
+    nextOwned === 0 && state.hr.employees.some((e) => e.assignedBusinessId === businessId)
+      ? state.hr.employees.map((e) =>
+          e.assignedBusinessId === businessId ? { ...e, assignedBusinessId: null } : e
+        )
+      : state.hr.employees;
 
   return {
     ok: true,
@@ -1463,6 +1479,14 @@ export function sellBusinessUnits(
           totalInvested: round2(current.totalInvested * remainingRatio),
         },
       },
+      ...(nextEmployees !== state.hr.employees
+        ? {
+            hr: {
+              ...state.hr,
+              employees: nextEmployees,
+            },
+          }
+        : {}),
       finance: {
         ...state.finance,
         transactions: appendTransaction(
@@ -1606,6 +1630,22 @@ export function performPrestige(
       research: createInitialResearchState(headStartRp),
       progression: {
         ...state.progression,
+        dailyBaseline: {
+          ...state.progression.dailyBaseline,
+          totalUnits: 0,
+          employeesHired: 0,
+          marketsEntered: 1,
+          branchesActive: 0,
+          researchUnlocked: 0,
+        },
+        weeklyBaseline: {
+          ...state.progression.weeklyBaseline,
+          totalUnits: 0,
+          employeesHired: 0,
+          marketsEntered: 1,
+          branchesActive: 0,
+          researchUnlocked: 0,
+        },
       },
       competitors: {
         ...createInitialCompetitorsState(state.competitors.difficulty, nowMs),
@@ -2647,7 +2687,20 @@ function advanceCompetitors(
   let nextCycleCount = compState.cycleCount;
   const newActivityEntries: CompetitorActivityEntry[] = [];
 
+  const playerTargetNames = new Set(
+    (compState.playerAcquiredTargets ?? [])
+      .map((id) => STRATEGIC_MA_TARGETS.find((t) => t.id === id)?.name)
+      .filter((n): n is string => Boolean(n))
+  );
+
   const nextRivals = compState.rivals.map((rival, rivalIdx) => {
+    if (rival.acquiredByPlayer) {
+      return {
+        ...rival,
+        revenuePerSec: 0,
+        netWorth: 0,
+      };
+    }
     const profile = getCompetitorProfileById(rival.id) ?? COMPETITOR_PROFILES[0];
     let cash = rival.cash;
     let unitsOwned = rival.unitsOwned;
@@ -2713,7 +2766,7 @@ function advanceCompetitors(
       const marketCost = calculateCompetitorMarketEntryCost(marketsUnlocked);
       const acqCost = calculateCompetitorAcquisitionCost(curSnapshot, diffCfg);
 
-      const usedTargets = new Set(acquiredEntities);
+      const usedTargets = new Set([...acquiredEntities, ...playerTargetNames]);
       const targetLen = ACQUISITION_TARGET_COMPANIES.length;
       let pickedTarget: string | undefined;
       for (let tIdx = 0; tIdx < targetLen; tIdx++) {
@@ -3050,3 +3103,288 @@ export function setPlayerPricingStance(
     },
   };
 }
+
+export function applyMultiplayerWalletAdjustment(
+  state: GameState,
+  cashDelta: number,
+  rpDelta: number,
+  reason: string,
+  nowMs: number = Date.now()
+): ActionResult {
+  const safeCashDelta = Number.isFinite(cashDelta) ? round2(cashDelta) : 0;
+  const safeRpDelta = Number.isFinite(rpDelta) ? round2(Math.max(0, rpDelta)) : 0;
+  if (safeCashDelta === 0 && safeRpDelta === 0) {
+    return { ok: true, state };
+  }
+
+  const nextCash = Math.max(0, round2(state.cash + safeCashDelta));
+  const actualCashChange = round2(nextCash - state.cash);
+
+  const nextTransactions =
+    actualCashChange !== 0
+      ? appendTransaction(
+          state.finance.transactions,
+          'multiplayer_syndicate',
+          actualCashChange,
+          reason,
+          null,
+          nowMs
+        )
+      : state.finance.transactions;
+
+  const positiveGain = actualCashChange > 0 ? actualCashChange : 0;
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      cash: nextCash,
+      runEarnings: round2(state.runEarnings + positiveGain),
+      lifetimeEarnings: round2(state.lifetimeEarnings + positiveGain),
+      finance: {
+        ...state.finance,
+        transactions: nextTransactions,
+      },
+      research: {
+        ...state.research,
+        researchPoints: round2(state.research.researchPoints + safeRpDelta),
+      },
+    },
+  };
+}
+
+// =========================================================================
+// MILESTONE 10 — PLAYER M&A BUYOUTS & SOVEREIGN MASTERY
+// =========================================================================
+
+export function acquireStrategicTarget(
+  state: GameState,
+  targetId: string,
+  nowMs: number = Date.now()
+): ActionResult {
+  const target = getStrategicMaTargetById(targetId);
+  if (!target) {
+    return { ok: false, state, error: 'Unknown M&A acquisition target.' };
+  }
+
+  const currentTargets = state.competitors.playerAcquiredTargets ?? [];
+  if (currentTargets.includes(targetId)) {
+    return { ok: false, state, error: `${target.name} is already part of your conglomerate.` };
+  }
+
+  if (state.cash + 1e-6 < target.valuation) {
+    return { ok: false, state, error: 'Insufficient liquid cash for this acquisition.' };
+  }
+
+  const nextTargets = [...currentTargets, targetId];
+  const activityEntry: CompetitorActivityEntry = {
+    id: `comp_act_${nowMs}_${txSeq++}`,
+    competitorId: 'player',
+    competitorName: 'Your Empire',
+    actionType: 'acquire',
+    summary: `Acquired ${target.name} (+${target.revenueBonusPct}% global revenue synergy) for $${target.valuation.toLocaleString()}.`,
+    timestamp: nowMs,
+  };
+
+  return {
+    ok: true,
+    summary: `Acquired ${target.name} (+${target.revenueBonusPct}% global revenue).`,
+    state: {
+      ...state,
+      cash: Math.max(0, round2(state.cash - target.valuation)),
+      research: {
+        ...state.research,
+        researchPoints: round2(state.research.researchPoints + target.rpReward),
+        totalResearchPointsEarned: round2(
+          state.research.totalResearchPointsEarned + target.rpReward
+        ),
+      },
+      progression: {
+        ...state.progression,
+        xp: state.progression.xp + target.xpReward,
+      },
+      competitors: {
+        ...state.competitors,
+        playerAcquiredTargets: nextTargets,
+        activityLog: [activityEntry, ...state.competitors.activityLog].slice(
+          0,
+          MAX_COMPETITOR_ACTIVITY_LOG
+        ),
+      },
+      finance: {
+        ...state.finance,
+        transactions: appendTransaction(
+          state.finance.transactions,
+          'corporate_ma',
+          -target.valuation,
+          `M&A Acquisition: ${target.name} (+${target.revenueBonusPct}% revenue)`,
+          target.id,
+          nowMs
+        ),
+      },
+    },
+  };
+}
+
+export function acquireRivalConglomerate(
+  state: GameState,
+  rivalId: string,
+  nowMs: number = Date.now()
+): ActionResult {
+  const rival = state.competitors.rivals.find((r) => r.id === rivalId);
+  const profile = getCompetitorProfileById(rivalId);
+  if (!rival || !profile) {
+    return { ok: false, state, error: 'Unknown rival conglomerate.' };
+  }
+  if (rival.acquiredByPlayer || (state.competitors.acquiredRivalIds ?? []).includes(rivalId)) {
+    return { ok: false, state, error: `${profile.name} has already been acquired.` };
+  }
+
+  const playerWorth = calculateNetWorth(state);
+  const rivalWorth = calculateCompetitorNetWorth(rival);
+  if (playerWorth + 1e-6 < rivalWorth) {
+    return {
+      ok: false,
+      state,
+      error: `Your Net Worth must exceed ${profile.name}'s Net Worth before launching a buyout.`,
+    };
+  }
+
+  const buyoutCost = calculateRivalBuyoutCost(rival);
+  if (state.cash + 1e-6 < buyoutCost) {
+    return { ok: false, state, error: 'Insufficient liquid cash to fund rival buyout.' };
+  }
+
+  const nextRivalIds = [...(state.competitors.acquiredRivalIds ?? []), rivalId];
+  const nextRivals = state.competitors.rivals.map((r) =>
+    r.id === rivalId
+      ? {
+          ...r,
+          acquiredByPlayer: true,
+          revenuePerSec: 0,
+          netWorth: 0,
+          lastActionType: 'acquire' as const,
+          lastActionSummary: 'Consolidated into Your Empire via friendly/hostile buyout.',
+          lastActionAt: nowMs,
+        }
+      : r
+  );
+
+  const activityEntry: CompetitorActivityEntry = {
+    id: `comp_act_${nowMs}_${txSeq++}`,
+    competitorId: 'player',
+    competitorName: 'Your Empire',
+    actionType: 'acquire',
+    summary: `Executed conglomerate buyout of ${profile.name} (+12% global revenue synergy).`,
+    timestamp: nowMs,
+  };
+
+  return {
+    ok: true,
+    summary: `Consolidated ${profile.name} (+12% global revenue synergy).`,
+    state: {
+      ...state,
+      cash: Math.max(0, round2(state.cash - buyoutCost)),
+      research: {
+        ...state.research,
+        researchPoints: round2(state.research.researchPoints + 100),
+        totalResearchPointsEarned: round2(state.research.totalResearchPointsEarned + 100),
+      },
+      progression: {
+        ...state.progression,
+        xp: state.progression.xp + 750,
+      },
+      competitors: {
+        ...state.competitors,
+        rivals: nextRivals,
+        acquiredRivalIds: nextRivalIds,
+        activityLog: [activityEntry, ...state.competitors.activityLog].slice(
+          0,
+          MAX_COMPETITOR_ACTIVITY_LOG
+        ),
+      },
+      finance: {
+        ...state.finance,
+        transactions: appendTransaction(
+          state.finance.transactions,
+          'corporate_ma',
+          -buyoutCost,
+          `Conglomerate Buyout: ${profile.name} (+12% revenue synergy)`,
+          rivalId,
+          nowMs
+        ),
+      },
+    },
+  };
+}
+
+export function claimMasteryTier(
+  state: GameState,
+  tierId: string,
+  nowMs: number = Date.now()
+): ActionResult {
+  const def = getMasteryTierById(tierId);
+  if (!def) {
+    return { ok: false, state, error: 'Unknown mastery seal.' };
+  }
+
+  const summary = calculateMasterySummary(state);
+  const evalItem = summary.tiers.find((t) => t.definition.id === tierId);
+  if (!evalItem) {
+    return { ok: false, state, error: 'Unable to evaluate mastery tier.' };
+  }
+  if (evalItem.claimed) {
+    return { ok: false, state, error: `${def.name} seal already claimed.` };
+  }
+  if (!evalItem.unlocked) {
+    return { ok: false, state, error: `${def.name} requirements are not yet complete.` };
+  }
+
+  const nextClaimed = [...(state.progression.claimedMasteryTiers ?? []), def.id];
+
+  return {
+    ok: true,
+    summary: `Claimed ${def.name} (+${def.sealsReward * 5}% permanent Legacy bonus).`,
+    state: {
+      ...state,
+      research: {
+        ...state.research,
+        researchPoints: round2(state.research.researchPoints + def.rpReward),
+        totalResearchPointsEarned: round2(
+          state.research.totalResearchPointsEarned + def.rpReward
+        ),
+      },
+      progression: {
+        ...state.progression,
+        xp: state.progression.xp + def.xpReward,
+        claimedMasteryTiers: nextClaimed,
+      },
+      finance: {
+        ...state.finance,
+        transactions: appendTransaction(
+          state.finance.transactions,
+          'progression_reward',
+          0,
+          `Sovereign Seal Claimed: ${def.name} (+${def.sealsReward * 5}% permanent income)`,
+          def.id,
+          nowMs
+        ),
+      },
+    },
+  };
+}
+
+export function acknowledgeConglomerateVictory(state: GameState): GameState {
+  if (state.progression.victoryAcknowledged) {
+    return state;
+  }
+  return {
+    ...state,
+    progression: {
+      ...state.progression,
+      victoryAcknowledged: true,
+    },
+  };
+}
+
+

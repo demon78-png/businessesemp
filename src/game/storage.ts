@@ -51,8 +51,10 @@ import {
   MAX_COMPETITOR_MARKETS,
   MAX_COMPETITOR_RESEARCH_LEVEL,
   PRICING_STANCE_CONFIG,
+  STRATEGIC_MA_TARGETS,
   getCompetitorDifficultyConfig,
 } from './competitorCatalog';
+import { MASTERY_TIERS } from './masteryCatalog';
 import { RESEARCH_NODES } from './researchCatalog';
 import {
   calculateCompetitorNetWorth,
@@ -564,6 +566,17 @@ function sanitizeProgressionState(
     weeklyBaseline = { ...currentBaseline };
   }
 
+  const validTierIds = new Set<string>(MASTERY_TIERS.map((t) => t.id));
+  const claimedMasteryTiers = Array.isArray(p.claimedMasteryTiers)
+    ? Array.from(
+        new Set(
+          p.claimedMasteryTiers.filter(
+            (id): id is string => typeof id === 'string' && validTierIds.has(id)
+          )
+        )
+      )
+    : [];
+
   return {
     xp: toSafeNonNegativeNumber(p.xp, 0),
     achievementsClaimed: sanitizeBoolMap(
@@ -580,6 +593,8 @@ function sanitizeProgressionState(
     weeklyCycleStartAt,
     dailyBaseline,
     weeklyBaseline,
+    claimedMasteryTiers,
+    victoryAcknowledged: Boolean(p.victoryAcknowledged),
   };
 }
 
@@ -625,6 +640,18 @@ function sanitizeCompetitorsState(
     }
   }
 
+  const validRivalIds = new Set<string>(COMPETITOR_PROFILES.map((p) => p.id));
+  const acquiredRivalIds = Array.isArray(c.acquiredRivalIds)
+    ? Array.from(
+        new Set(
+          c.acquiredRivalIds.filter(
+            (id): id is string => typeof id === 'string' && validRivalIds.has(id)
+          )
+        )
+      )
+    : [];
+  const acquiredRivalSet = new Set(acquiredRivalIds);
+
   const rivals: CompetitorState[] = COMPETITOR_PROFILES.map((profile, idx) => {
     const fallback = base.rivals[idx];
     const r = rivalMap.get(profile.id);
@@ -635,6 +662,11 @@ function sanitizeCompetitorsState(
     )
       ? (r.pricingStance as PricingStance)
       : 'balanced';
+
+    const acquiredByPlayer = Boolean(r.acquiredByPlayer || acquiredRivalSet.has(profile.id));
+    if (acquiredByPlayer) {
+      acquiredRivalSet.add(profile.id);
+    }
 
     const draft: CompetitorState = {
       id: profile.id,
@@ -671,15 +703,29 @@ function sanitizeCompetitorsState(
           ? r.lastActionSummary
           : fallback.lastActionSummary,
       lastActionAt: toSafeTimestamp(r.lastActionAt, nowMs),
+      acquiredByPlayer,
     };
-    draft.revenuePerSec = calculateCompetitorRevenuePerSec(
-      draft,
-      diffCfg,
-      macroDemandMultiplier
-    );
-    draft.netWorth = calculateCompetitorNetWorth(draft);
+    draft.revenuePerSec = acquiredByPlayer
+      ? 0
+      : calculateCompetitorRevenuePerSec(
+          draft,
+          diffCfg,
+          macroDemandMultiplier
+        );
+    draft.netWorth = acquiredByPlayer ? 0 : calculateCompetitorNetWorth(draft);
     return draft;
   });
+
+  const validTargetIds = new Set<string>(STRATEGIC_MA_TARGETS.map((t) => t.id));
+  const playerAcquiredTargets = Array.isArray(c.playerAcquiredTargets)
+    ? Array.from(
+        new Set(
+          c.playerAcquiredTargets.filter(
+            (id): id is string => typeof id === 'string' && validTargetIds.has(id)
+          )
+        )
+      )
+    : [];
 
   const activityLog: CompetitorActivityEntry[] = Array.isArray(c.activityLog)
     ? c.activityLog
@@ -703,6 +749,8 @@ function sanitizeCompetitorsState(
     rivals,
     activityLog,
     cycleCount: toSafeNonNegativeInt(c.cycleCount, 0),
+    playerAcquiredTargets,
+    acquiredRivalIds: Array.from(acquiredRivalSet),
   };
 }
 
@@ -714,13 +762,10 @@ export function sanitizeState(raw: unknown, nowMs: number = Date.now()): GameSta
   const obj = raw as Record<string, unknown>;
 
   const cash = toSafeNonNegativeNumber(obj.cash, 0);
+  const runEarnings = toSafeNonNegativeNumber(obj.runEarnings, cash);
   const lifetimeEarnings = Math.max(
-    cash,
-    toSafeNonNegativeNumber(obj.lifetimeEarnings, cash)
-  );
-  const runEarnings = Math.max(
-    cash,
-    toSafeNonNegativeNumber(obj.runEarnings, Math.min(lifetimeEarnings, cash))
+    runEarnings,
+    toSafeNonNegativeNumber(obj.lifetimeEarnings, Math.max(cash, runEarnings))
   );
 
   const businesses: GameState['businesses'] = { ...base.businesses };

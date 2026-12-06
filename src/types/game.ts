@@ -7,6 +7,7 @@ export type TabId =
   | 'global'
   | 'research'
   | 'competitors'
+  | 'multiplayer'
   | 'stats'
   | 'prestige'
   | 'settings';
@@ -141,6 +142,8 @@ export type TransactionCategory =
   | 'dividend'
   | 'tax'
   | 'prestige'
+  | 'multiplayer_syndicate'
+  | 'corporate_ma'
   | 'offline_claim';
 
 export type WorldRegion =
@@ -544,6 +547,8 @@ export interface ProgressionState {
   weeklyCycleStartAt: number;
   dailyBaseline: ProgressionBaseline;
   weeklyBaseline: ProgressionBaseline;
+  claimedMasteryTiers?: string[];
+  victoryAcknowledged?: boolean;
 }
 
 export interface GameSettings {
@@ -612,6 +617,7 @@ export interface CompetitorState {
   lastActionType: CompetitorActionType | 'init';
   lastActionSummary: string;
   lastActionAt: number;
+  acquiredByPlayer?: boolean;
 }
 
 export interface CompetitorActivityEntry {
@@ -629,6 +635,8 @@ export interface CompetitorsState {
   rivals: CompetitorState[];
   activityLog: CompetitorActivityEntry[];
   cycleCount: number;
+  playerAcquiredTargets?: string[];
+  acquiredRivalIds?: string[];
 }
 
 export interface CompetitorRankingEntry {
@@ -645,7 +653,58 @@ export interface CompetitorRankingEntry {
   acquisitions: number;
   pricingStance: PricingStance;
   marketSharePct: number;
+  acquiredByPlayer?: boolean;
   rank: number;
+}
+
+export interface AcquisitionTargetDefinition {
+  id: string;
+  name: string;
+  sector: string;
+  description: string;
+  valuation: number;
+  revenueBonusPct: number;
+  xpReward: number;
+  rpReward: number;
+}
+
+export type MasteryTierId =
+  | 'tier_market_contender'
+  | 'tier_global_hegemon'
+  | 'tier_industrial_sovereign'
+  | 'tier_supreme_conglomerate';
+
+export interface MasteryTierDefinition {
+  id: MasteryTierId;
+  order: number;
+  name: string;
+  title: string;
+  description: string;
+  sealsReward: number;
+  xpReward: number;
+  rpReward: number;
+}
+
+export interface MasteryRequirementCheck {
+  label: string;
+  met: boolean;
+}
+
+export interface MasteryTierEvaluation {
+  definition: MasteryTierDefinition;
+  unlocked: boolean;
+  claimed: boolean;
+  progressPct: number;
+  checks: MasteryRequirementCheck[];
+}
+
+export interface EmpireMasterySummary {
+  tiers: MasteryTierEvaluation[];
+  unlockedCount: number;
+  claimedCount: number;
+  claimedSealsCount: number;
+  legacyMultiplier: number;
+  isSupremeVictoryUnlocked: boolean;
 }
 
 export interface GameState {

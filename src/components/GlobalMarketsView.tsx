@@ -30,6 +30,7 @@ import {
   getBusinessFinancialReport,
 } from '../game/formulas';
 import type { GameState, WorldRegion } from '../types/game';
+import globalBannerImg from '../assets/images/global_trade_network_1796554197907.jpg';
 
 interface GlobalMarketsViewProps {
   state: GameState;
@@ -60,6 +61,7 @@ export function GlobalMarketsView({
   const [regionFilter, setRegionFilter] = useState<WorldRegion | 'all'>('all');
   const [statusFilter, setStatusFilter] = useState<MarketStatusFilter>('all');
   const [selectedBusinessId, setSelectedBusinessId] = useState<string>('');
+  const [bannerImgError, setBannerImgError] = useState(false);
 
   const summary = calculateGlobalExpansionSummary(state);
   const ownedBusinesses = useMemo(
@@ -145,46 +147,66 @@ export function GlobalMarketsView({
   }, [regionFilter, statusFilter, state]);
 
   return (
-    <div className="space-y-6">
-      {/* Header & Sub-navigation */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-white">
-            Global Expansion & Markets
-          </h1>
-          <p className="text-sm text-slate-400 mt-0.5">
-            Enter 20 international country markets, open regional branches, and track demand, costs, and tax rates
-          </p>
-        </div>
+    <div className="space-y-6 animate-view-enter">
+      {/* Header Banner & Sub-navigation */}
+      <section className="relative overflow-hidden rounded-xl border border-slate-800/80 bg-[#0D1628]">
+        <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
+          <div className="relative z-10 lg:col-span-8 p-5 sm:p-6 flex flex-col justify-between gap-4">
+            <div>
+              <h1 className="font-display text-2xl font-bold text-white">
+                Global Expansion & Markets
+              </h1>
+              <p className="text-sm text-slate-300 mt-1 max-w-2xl">
+                Enter 20 international country markets, open regional branches, and track demand, costs, and tax rates
+              </p>
+            </div>
 
-        <div
-          role="tablist"
-          aria-label="Global expansion sections"
-          className="grid grid-cols-3 sm:flex items-center gap-1 p-1 rounded-xl bg-[#0F192D] border border-slate-800/80 w-full sm:w-auto"
-        >
-          {SUB_TABS.map((t) => {
-            const active = subTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                data-testid={`global-tab-${t.id}`}
-                onClick={() => setSubTab(t.id)}
-                className={`px-2 sm:px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap text-center ${
-                  active
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-                }`}
-              >
-                <span className="sm:hidden">{t.shortLabel}</span>
-                <span className="hidden sm:inline">{t.label}</span>
-              </button>
-            );
-          })}
+            <div
+              role="tablist"
+              aria-label="Global expansion sections"
+              className="grid grid-cols-3 sm:flex items-center gap-1 p-1 rounded-xl bg-[#0A1222]/90 border border-slate-800/80 w-full sm:w-auto self-start"
+            >
+              {SUB_TABS.map((t) => {
+                const active = subTab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-testid={`global-tab-${t.id}`}
+                    onClick={() => setSubTab(t.id)}
+                    className={`px-2 sm:px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap text-center ${
+                      active
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                    }`}
+                  >
+                    <span className="sm:hidden">{t.shortLabel}</span>
+                    <span className="hidden sm:inline">{t.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="relative lg:col-span-4 h-24 lg:h-auto lg:min-h-full overflow-hidden bg-slate-950">
+            {!bannerImgError ? (
+              <img
+                src={globalBannerImg}
+                alt="Global trade corridor and illuminated international logistics hubs at twilight"
+                referrerPolicy="no-referrer"
+                onError={() => setBannerImgError(true)}
+                className="w-full h-full object-cover object-center"
+              />
+            ) : (
+              <div className="w-full h-full bg-gradient-to-br from-[#10203E] via-[#0B1528] to-[#1A2948]" />
+            )}
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0D1628] via-[#0D1628]/45 to-transparent hidden lg:block" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0D1628] via-transparent to-transparent lg:hidden" />
+          </div>
         </div>
-      </div>
+      </section>
 
       {/* KPI Strip */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">

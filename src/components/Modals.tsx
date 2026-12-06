@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { AlertTriangle, Clock, Crown } from 'lucide-react';
 import { formatCurrency, formatDuration, formatRate } from '../game/formulas';
 import type { OfflineEarningsSummary } from '../types/game';
@@ -82,6 +83,16 @@ export function PrestigeConfirmModal({
   onCancel,
   onConfirm,
 }: PrestigeConfirmModalProps) {
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onCancel();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onCancel]);
+
   return (
     <div
       role="dialog"
@@ -136,6 +147,16 @@ interface ResetConfirmModalProps {
 }
 
 export function ResetConfirmModal({ onCancel, onConfirm }: ResetConfirmModalProps) {
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onCancel();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onCancel]);
+
   return (
     <div
       role="dialog"
@@ -176,6 +197,109 @@ export function ResetConfirmModal({ onCancel, onConfirm }: ResetConfirmModalProp
             className="min-h-[42px] px-5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold transition-colors cursor-pointer"
           >
             Permanently Reset
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface ConglomerateVictoryModalProps {
+  netWorth: number;
+  marketSharePct: number;
+  rivalBuyouts: number;
+  legacyMultiplier: number;
+  onContinue: () => void;
+  onOpenMastery: () => void;
+}
+
+export function ConglomerateVictoryModal({
+  netWorth,
+  marketSharePct,
+  rivalBuyouts,
+  legacyMultiplier,
+  onContinue,
+  onOpenMastery,
+}: ConglomerateVictoryModalProps) {
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onContinue();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onContinue]);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="victory-modal-title"
+      data-testid="conglomerate-victory-modal"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80"
+    >
+      <div className="w-full max-w-lg rounded-xl border border-amber-400/50 bg-[#0F192D] p-6 space-y-5 shadow-2xl">
+        <div className="flex items-center gap-3.5">
+          <div className="w-12 h-12 rounded-xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center text-amber-400 shrink-0">
+            <Crown className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-400">
+              Milestone 10 · Apex Global Monopoly
+            </p>
+            <h2 id="victory-modal-title" className="font-display text-2xl font-bold text-white">
+              Supreme Conglomerate Victory
+            </h2>
+          </div>
+        </div>
+
+        <p className="text-sm text-slate-300 leading-relaxed">
+          Your enterprise has reached sovereign global dominance across international markets, corporate R&amp;D, and strategic M&amp;A buyouts. Claim your Sovereign Legacy Seal on the Progression screen and continue building indefinitely in Endless Mode.
+        </p>
+
+        <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-800 bg-[#0A1222] p-4 text-xs">
+          <div>
+            <p className="text-slate-400">Empire Net Worth</p>
+            <p className="font-mono-num text-base font-bold text-amber-400 mt-0.5">
+              {formatCurrency(netWorth)}
+            </p>
+          </div>
+          <div>
+            <p className="text-slate-400">Global Market Share</p>
+            <p className="font-mono-num text-base font-bold text-emerald-400 mt-0.5">
+              {marketSharePct.toFixed(1)}%
+            </p>
+          </div>
+          <div>
+            <p className="text-slate-400">Rival Buyouts</p>
+            <p className="font-mono-num text-base font-bold text-blue-400 mt-0.5">
+              {rivalBuyouts} / 6 Consolidated
+            </p>
+          </div>
+          <div>
+            <p className="text-slate-400">Legacy Multiplier</p>
+            <p className="font-mono-num text-base font-bold text-white mt-0.5">
+              {legacyMultiplier.toFixed(2)}x
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
+          <button
+            type="button"
+            onClick={onOpenMastery}
+            className="min-h-[42px] px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 text-sm font-semibold transition-colors cursor-pointer"
+          >
+            View Mastery Seals
+          </button>
+          <button
+            type="button"
+            onClick={onContinue}
+            data-testid="victory-continue-button"
+            className="min-h-[42px] px-5 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm font-bold transition-colors cursor-pointer"
+          >
+            Continue Endless Mode
           </button>
         </div>
       </div>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowUpCircle,
   Check,
@@ -25,7 +25,7 @@ import {
   getBusinessFinancialReport,
 } from '../game/formulas';
 import type { GameState } from '../types/game';
-import { BusinessIcon } from './BusinessIcon';
+import { BusinessIcon, getIndustryVisualStyle } from './BusinessIcon';
 
 interface BusinessDetailModalProps {
   businessId: string;
@@ -53,9 +53,20 @@ export function BusinessDetailModal({
   const [section, setSection] = useState<'operations' | 'report' | 'lifecycle'>('operations');
   const [confirmSellAll, setConfirmSellAll] = useState(false);
 
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
   const business = getBusinessById(businessId);
   const pState = state.businesses[businessId];
   if (!business || !pState) return null;
+  const iconStyle = getIndustryVisualStyle(business.industryId);
 
   const report = getBusinessFinancialReport(business, state);
   const levelCost = calculateBusinessLevelCost(business, pState.level);
@@ -92,7 +103,9 @@ export function BusinessDetailModal({
         {/* Header */}
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-amber-400 shrink-0">
+            <div
+              className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 ${iconStyle.frameClass} ${iconStyle.iconClass}`}
+            >
               <BusinessIcon iconKey={business.iconKey} className="w-5 h-5" />
             </div>
             <div className="min-w-0">
