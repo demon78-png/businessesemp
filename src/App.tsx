@@ -96,6 +96,8 @@ import {
   ResetConfirmModal,
 } from './components/Modals';
 import { PageSkeleton } from './components/PageSkeleton';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { FirebaseProvider, useFirebase } from './firebase/FirebaseProvider';
 
 const BusinessesView = lazy(() =>
@@ -1057,6 +1059,7 @@ function AppShell({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton variant="compact" />
             <button
               type="button"
               onClick={() => navigateTo('prestige')}
@@ -1329,6 +1332,8 @@ function AppShell({
           );
         })}
       </nav>
+
+      <OfflineIndicator />
 
       {/* Toast Notification */}
       {toast && (

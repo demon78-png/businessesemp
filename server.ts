@@ -68,6 +68,10 @@ async function startServer() {
                       .replace(
                         'ws.send(JSON.stringify(data));',
                         'ws?.send(JSON.stringify(data));'
+                      )
+                      .replace(
+                        'else throw new SendBeforeConnectError("send was called before connect");',
+                        'else return;'
                       ),
                     map: null,
                   };

@@ -10,6 +10,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useFirebase } from '../firebase/FirebaseProvider';
+import { PWAInstallButton } from './PWAInstallButton';
 import { formatCurrency, formatDuration } from '../game/formulas';
 import type { GameState } from '../types/game';
 
@@ -100,6 +101,9 @@ export function SettingsView({
           Manage local saves, Firestore cloud synchronization, feedback preferences, and reset controls
         </p>
       </div>
+
+      {/* Install & Offline App */}
+      <PWAInstallButton variant="card" />
 
       {/* Cloud Save Synchronization */}
       <section

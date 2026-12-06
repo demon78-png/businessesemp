@@ -93,8 +93,13 @@ export function mapFirebaseAuthError(error: unknown): string {
       return 'Google sign-in popup was closed before finishing.';
     case 'auth/popup-blocked':
       return 'Popup was blocked by the browser. Allow popups for this site or sign in with email and password.';
-    case 'auth/unauthorized-domain':
-      return 'This preview domain must be added to Firebase Console → Authentication → Settings → Authorized domains before using popup sign-in.';
+    case 'auth/unauthorized-domain': {
+      const host =
+        typeof window !== 'undefined' && window.location?.hostname
+          ? window.location.hostname
+          : 'this domain';
+      return `Domain "${host}" must be added to Firebase Console → Authentication → Settings → Authorized domains before using popup sign-in.`;
+    }
     case 'auth/network-request-failed':
       return 'Network error communicating with Firebase Authentication.';
     default:

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="38%" r="65%">
+      <stop offset="0%" stop-color="#132344" />
+      <stop offset="100%" stop-color="#070D19" />
+    </radialGradient>
+    <linearGradient id="goldStroke" x1="128" y1="144" x2="384" y2="368" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A" />
+      <stop offset="50%" stop-color="#FBBF24" />
+      <stop offset="100%" stop-color="#D97706" />
+    </linearGradient>
+    <linearGradient id="goldFill" x1="256" y1="144" x2="256" y2="352" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FBBF24" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#D97706" stop-opacity="0.12" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bgGlow)" />
+  <rect x="24" y="24" width="464" height="464" rx="88" stroke="#FBBF24" stroke-opacity="0.32" stroke-width="8" />
+  <path
+    d="M128 344L112 184L200 256L256 144L312 256L400 184L384 344H128Z"
+    fill="url(#goldFill)"
+    stroke="url(#goldStroke)"
+    stroke-width="22"
+    stroke-linejoin="round"
+  />
+  <circle cx="112" cy="176" r="14" fill="#FDE68A" />
+  <circle cx="256" cy="136" r="16" fill="#FDE68A" />
+  <circle cx="400" cy="176" r="14" fill="#FDE68A" />
+  <path d="M144 392H368" stroke="#10B981" stroke-width="24" stroke-linecap="round" />
+</svg>
