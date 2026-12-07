@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MotionConfig } from 'motion/react';
 import { Crown } from 'lucide-react';
 import {
@@ -824,23 +824,55 @@ function AppShell({
     [commitState, showToast]
   );
 
-  const incomePerSec = calculateTotalIncomePerSec(gameState);
-  const claimablePrestige = calculateClaimablePrestigePoints(gameState.runEarnings);
-  const prestigeMult = getPrestigeMultiplier(gameState.prestigePoints);
-  const currentRank = calculateRankSummary(gameState).currentRank;
-  const prestigeHeadStartRp = Math.max(
-    0,
-    (currentRank.rank - 1) * 15 + (gameState.prestigePoints + claimablePrestige) * 10
+  const incomePerSec = useMemo(
+    () => calculateTotalIncomePerSec(gameState),
+    [
+      gameState.businesses,
+      gameState.upgrades,
+      gameState.managers,
+      gameState.hr,
+      gameState.global,
+      gameState.finance,
+      gameState.research,
+      gameState.prestigePoints,
+      gameState.progression,
+      gameState.competitors,
+    ]
   );
-  const masterySummary = calculateMasterySummary(gameState);
+  const claimablePrestige = useMemo(
+    () => calculateClaimablePrestigePoints(gameState.runEarnings),
+    [gameState.runEarnings]
+  );
+  const prestigeMult = useMemo(
+    () => getPrestigeMultiplier(gameState.prestigePoints),
+    [gameState.prestigePoints]
+  );
+  const currentRank = useMemo(
+    () => calculateRankSummary(gameState).currentRank,
+    [gameState.progression, gameState.lifetimeEarnings, gameState.businesses]
+  );
+  const prestigeHeadStartRp = useMemo(
+    () =>
+      Math.max(
+        0,
+        (currentRank.rank - 1) * 15 + (gameState.prestigePoints + claimablePrestige) * 10
+      ),
+    [currentRank.rank, gameState.prestigePoints, claimablePrestige]
+  );
+  const masterySummary = useMemo(
+    () => calculateMasterySummary(gameState),
+    [gameState.progression, gameState.lifetimeEarnings, gameState.businesses]
+  );
   const showVictoryModal =
     masterySummary.isSupremeVictoryUnlocked && !gameState.progression.victoryAcknowledged;
-  const victoryCompSummary = showVictoryModal
-    ? calculateMarketCompetitionSummary(gameState)
-    : null;
-  const victoryRivalBuyouts = showVictoryModal
-    ? calculatePlayerMaBonus(gameState).rivalCount
-    : 0;
+  const victoryCompSummary = useMemo(
+    () => (showVictoryModal ? calculateMarketCompetitionSummary(gameState) : null),
+    [showVictoryModal, gameState.competitors, gameState.global, gameState.businesses]
+  );
+  const victoryRivalBuyouts = useMemo(
+    () => (showVictoryModal ? calculatePlayerMaBonus(gameState).rivalCount : 0),
+    [showVictoryModal, gameState.competitors]
+  );
 
   useEffect(() => {
     const handleGlobalShortcuts = (e: KeyboardEvent) => {

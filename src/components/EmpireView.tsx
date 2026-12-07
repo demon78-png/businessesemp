@@ -31,7 +31,7 @@ import { BusinessIcon, getIndustryVisualStyle } from './BusinessIcon';
 import { computeDashboardSummary, STARTER_OPERATIONS } from './dashboard/dashboardSummary';
 import { HoldToBuyButton, MetricCard, NumberDisplay, SectionCard, StatusBadge } from './ui';
 import type { StatusTone } from './ui';
-import empireBannerImg from '../assets/images/empire_hq_banner_1796395419368.jpg';
+import empireBannerImg from '../assets/images/empire_hq_banner_1796395419368.webp';
 
 interface FloatingParticle {
   id: number;
@@ -238,6 +238,9 @@ export const EmpireView = React.memo(function EmpireView({
                 src={empireBannerImg}
                 alt="Twilight corporate skyline of your business headquarters"
                 referrerPolicy="no-referrer"
+                loading="eager"
+                fetchPriority="high"
+                decoding="async"
                 onError={() => setHeroImgError(true)}
                 className="w-full h-full object-cover object-center"
               />
