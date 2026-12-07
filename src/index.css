@@ -1,22 +1,65 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  --color-be-primary: #080F20;
+  --color-be-secondary: #0D1729;
+  --color-be-card: #111F33;
+  --color-be-elevated: #172840;
+  --color-be-border: #26374D;
+  --color-be-emerald: #19C995;
+  --color-be-blue: #38A9F4;
+  --color-be-gold: #D6AD55;
+  --color-be-text: #F4F7FC;
+  --color-be-muted: #9AAAC0;
+  --color-be-positive: #24C78A;
+  --color-be-negative: #F16B75;
+  --color-be-warning: #EAB45B;
+}
+
 @layer base {
   :root {
     --font-display: 'Outfit', system-ui, sans-serif;
     --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+    /* Business Empire 2.0 Design Tokens */
+    --bg-primary: #080F20;
+    --bg-secondary: #0D1729;
+    --surface-card: #111F33;
+    --surface-elevated: #172840;
+    --border-subtle: #26374D;
+    --accent-emerald: #19C995;
+    --accent-blue: #38A9F4;
+    --accent-gold: #D6AD55;
+    --text-primary: #F4F7FC;
+    --text-secondary: #9AAAC0;
+    --status-positive: #24C78A;
+    --status-negative: #F16B75;
+    --status-warning: #EAB45B;
+
+    /* Radii & Motion */
+    --radius-card: 0.75rem;
+    --radius-panel: 1rem;
+    --motion-fast: 140ms;
+    --motion-base: 200ms;
+    --motion-sheet: 260ms;
     color-scheme: dark;
   }
 
-  html, body {
+  html,
+  body {
     font-family: var(--font-sans);
-    background-color: #070D19;
-    color: #F1F5F9;
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
     overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
   }
 
-  h1, h2, h3, .font-display {
+  h1,
+  h2,
+  h3,
+  .font-display {
     font-family: var(--font-display);
     text-wrap: balance;
   }
@@ -33,7 +76,7 @@
   select:focus-visible,
   textarea:focus-visible,
   [tabindex]:focus-visible {
-    outline: 2px solid #60A5FA;
+    outline: 2px solid var(--accent-blue);
     outline-offset: 2px;
   }
 
@@ -44,16 +87,16 @@
   }
 
   ::-webkit-scrollbar-track {
-    background: #070D19;
+    background: var(--bg-primary);
   }
 
   ::-webkit-scrollbar-thumb {
-    background: #1E293B;
+    background: #1d2c44;
     border-radius: 9999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: #334155;
+    background: var(--border-subtle);
   }
 }
 
@@ -82,11 +125,27 @@
 @keyframes viewFadeIn {
   0% {
     opacity: 0;
-    transform: translateY(4px);
   }
   100% {
     opacity: 1;
-    transform: translateY(0);
+  }
+}
+
+@keyframes holdPrimeProgress {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes holdPurchasePulse {
+  0% {
+    opacity: 0.45;
+  }
+  100% {
+    opacity: 0;
   }
 }
 
@@ -102,14 +161,25 @@
   animation: viewFadeIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+.animate-hold-prime {
+  animation: holdPrimeProgress 350ms linear forwards;
+}
+
+.animate-hold-pulse {
+  animation: holdPurchasePulse 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-float-up,
   .animate-click-ripple,
-  .animate-view-enter {
+  .animate-view-enter,
+  .animate-hold-prime,
+  .animate-hold-pulse {
     animation: none;
   }
   .animate-float-up,
-  .animate-click-ripple {
+  .animate-click-ripple,
+  .animate-hold-pulse {
     opacity: 0;
   }
 }

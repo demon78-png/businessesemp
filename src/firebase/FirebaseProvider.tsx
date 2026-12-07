@@ -8,10 +8,12 @@ import React, {
   useState,
 } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
+import { disableNetwork, enableNetwork } from 'firebase/firestore';
 import {
   firebaseAuth,
   firebaseDatabaseId,
   firebaseProjectId,
+  firestoreDb,
   testFirestoreConnection,
 } from './config';
 import {
@@ -119,12 +121,28 @@ export function FirebaseProvider({
   }, []);
 
   useEffect(() => {
-    const handleOnline = () => setNetworkOnline(true);
+    const handleOnline = () => {
+      setNetworkOnline(true);
+      setSyncStatus((prev) =>
+        prev === 'offline_queued' || prev === 'error' ? 'local_only' : prev
+      );
+      void enableNetwork(firestoreDb)
+        .then(() => testFirestoreConnection())
+        .then((res) => {
+          setFirestoreReachable(res.online);
+        })
+        .catch(() => {
+          // Ignore transient network recovery errors
+        });
+    };
     const handleOffline = () => {
       setNetworkOnline(false);
       if (firebaseAuth.currentUser?.emailVerified) {
         setSyncStatus('offline_queued');
       }
+      void disableNetwork(firestoreDb).catch(() => {
+        // Ignore disableNetwork errors
+      });
     };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
@@ -315,7 +333,14 @@ export function FirebaseProvider({
 
   // Reconnect & debounced background cloud save
   useEffect(() => {
-    if (!user || !user.emailVerified || !networkOnline || syncStatus === 'conflict') {
+    if (
+      !user ||
+      !user.emailVerified ||
+      !networkOnline ||
+      !firestoreReachable ||
+      syncStatus === 'conflict' ||
+      syncStatus === 'error'
+    ) {
       return;
     }
     const timer = window.setInterval(() => {
@@ -327,14 +352,15 @@ export function FirebaseProvider({
       }
     }, 12_000);
     return () => window.clearInterval(timer);
-  }, [user, networkOnline, syncStatus, syncNow]);
+  }, [user, networkOnline, firestoreReachable, syncStatus, syncNow]);
 
-  // Update online presence cleanly when visibility changes or closing tab
+  // Update online presence cleanly on visibility changes (avoid aborted writes in beforeunload)
   useEffect(() => {
     if (!user || !user.emailVerified) return;
     const uid = user.uid;
 
     const handleVisibility = () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
       if (document.visibilityState === 'visible') {
         void updateFirebasePresence(uid, true);
       } else {
@@ -342,15 +368,9 @@ export function FirebaseProvider({
       }
     };
 
-    const handleUnload = () => {
-      void updateFirebasePresence(uid, false);
-    };
-
     document.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('beforeunload', handleUnload);
     return () => {
       document.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('beforeunload', handleUnload);
     };
   }, [user]);
 

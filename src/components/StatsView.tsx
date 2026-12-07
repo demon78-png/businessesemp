@@ -1,4 +1,11 @@
-import React, { useMemo } from 'react';
+import React, { useId, useMemo } from 'react';
+import {
+  Activity,
+  BarChart3,
+  Building2,
+  Percent,
+  Wallet,
+} from 'lucide-react';
 import {
   buildHistoryChartSeries,
   calculateCashFlowWaterfall,
@@ -15,7 +22,6 @@ import {
   calculateNetCashFlowPerSec,
   calculateNetWorth,
   calculateOfflineEfficiency,
-  calculatePreTaxProfitPerSec,
   calculateRankSummary,
   calculateResearchModifiers,
   calculateTotalLiabilities,
@@ -28,6 +34,14 @@ import { COUNTRY_MARKETS } from '../game/globalCatalog';
 import { MAX_EMPLOYEES } from '../game/hrCatalog';
 import type { GameState } from '../types/game';
 import { BusinessIcon, getIndustryVisualStyle } from './BusinessIcon';
+import {
+  EmptyState,
+  MetricCard,
+  NumberDisplay,
+  PageHeader,
+  SectionCard,
+  StatusBadge,
+} from './ui';
 
 interface StatsViewProps {
   state: GameState;
@@ -51,8 +65,20 @@ function buildDonutArcs(
   });
 }
 
+function formatClockLabel(timestamp: number): string {
+  try {
+    return new Date(timestamp).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
+
 export const StatsView = React.memo(function StatsView({ state }: StatsViewProps) {
-  const preTaxProfit = calculatePreTaxProfitPerSec(state);
+  const gradId = useId();
   const hrMods = calculateHRModifiers(state);
   const globalSummary = calculateGlobalExpansionSummary(state);
   const incomePerSec = calculateNetCashFlowPerSec(state);
@@ -66,7 +92,6 @@ export const StatsView = React.memo(function StatsView({ state }: StatsViewProps
   const marketCompetition = calculateMarketCompetitionSummary(state);
 
   const industrySlices = useMemo(() => calculateIndustryBreakdown(state), [state]);
-
   const waterfall = useMemo(() => calculateCashFlowWaterfall(state), [state]);
   const efficiency = useMemo(() => calculatePortfolioEfficiencySummary(state), [state]);
   const historySeries = useMemo(
@@ -84,95 +109,94 @@ export const StatsView = React.memo(function StatsView({ state }: StatsViewProps
   const hiredManagers = ORIGINAL_MANAGERS.filter((m) => state.managers[m.id]).length;
   const boughtUpgrades = ORIGINAL_UPGRADES.filter((u) => state.upgrades[u.id]).length;
 
-  const sortedOwned = [...activeBusinesses]
-    .map((biz) => ({
-      biz,
-      owned: state.businesses[biz.id]?.owned ?? 0,
-      income: calculateBusinessIncomePerSec(biz, state),
-    }))
+  const businessRows = activeBusinesses.map((biz) => ({
+    biz,
+    owned: state.businesses[biz.id]?.owned ?? 0,
+    income: calculateBusinessIncomePerSec(biz, state),
+  }));
+
+  // Compute revenue share strictly against positive domestic business income so percentages stay 0-100%
+  const totalDomesticBizIncome = businessRows.reduce(
+    (sum, row) => sum + Math.max(0, row.income),
+    0
+  );
+
+  const sortedOwned = [...businessRows]
     .sort((a, b) => b.income - a.income)
     .slice(0, 10);
 
   const donutRadius = 56;
   const donutSegments = buildDonutArcs(industrySlices, donutRadius);
 
+  const firstTimestamp =
+    historySeries.points.length > 0 ? formatClockLabel(historySeries.points[0].timestamp) : '';
+  const latestTimestamp =
+    historySeries.points.length > 0
+      ? formatClockLabel(historySeries.points[historySeries.points.length - 1].timestamp)
+      : '';
+
   return (
     <div className="space-y-6 animate-view-enter">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-white">
-            Executive Analytics
-          </h1>
-          <p className="text-sm text-slate-400 mt-0.5">
-            Portfolio revenue mix, cash-flow margins, and operational efficiency across your empire
-          </p>
-        </div>
-        <span className="font-mono-num text-xs text-slate-400">
-          Run Playtime: <strong className="text-slate-200">{formatDuration(state.playTimeSeconds)}</strong>
-        </span>
-      </div>
+      <PageHeader
+        title="Executive Analytics"
+        subtitle="Portfolio revenue mix, cash-flow margins, and operational efficiency across your empire."
+        actions={
+          <StatusBadge
+            label={`Run Playtime: ${formatDuration(state.playTimeSeconds)}`}
+            tone="neutral"
+          />
+        }
+      />
 
       {/* Top 4 Executive Summary Cards */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-4">
-          <p className="text-xs text-slate-400">Net Worth</p>
-          <p className="font-mono-num text-xl font-bold text-amber-400 mt-1">
-            {formatCurrency(netWorth)}
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-4">
-          <p className="text-xs text-slate-400">Net Cash Flow</p>
-          <p
-            className={`font-mono-num text-xl font-bold mt-1 ${
-              incomePerSec >= 0 ? 'text-emerald-400' : 'text-rose-400'
-            }`}
-          >
-            {formatRate(incomePerSec)}
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-4">
-          <p className="text-xs text-slate-400">Net Profit Margin</p>
-          <p className="font-mono-num text-xl font-bold text-blue-400 mt-1">
-            {efficiency.netMarginPct.toFixed(1)}%
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-4">
-          <p className="text-xs text-slate-400">Industries Active</p>
-          <p className="font-mono-num text-xl font-bold text-white mt-1">
-            {efficiency.activeIndustriesCount} / {efficiency.totalIndustriesCount}
-          </p>
-        </div>
+        <MetricCard
+          label="Net Worth"
+          tone="gold"
+          icon={<Wallet className="w-4 h-4" />}
+          value={<NumberDisplay value={netWorth} inspectable />}
+        />
+        <MetricCard
+          label="Net Cash Flow"
+          tone={incomePerSec >= 0 ? 'positive' : 'negative'}
+          icon={<Activity className="w-4 h-4" />}
+          value={<NumberDisplay value={incomePerSec} kind="rate" inspectable />}
+        />
+        <MetricCard
+          label="Net Profit Margin"
+          tone="blue"
+          icon={<Percent className="w-4 h-4" />}
+          value={`${efficiency.netMarginPct.toFixed(1)}%`}
+        />
+        <MetricCard
+          label="Industries Active"
+          tone="neutral"
+          icon={<Building2 className="w-4 h-4" />}
+          value={`${efficiency.activeIndustriesCount} / ${efficiency.totalIndustriesCount}`}
+        />
       </section>
 
       {/* Primary Visual Charts Row */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         {/* Industry Revenue Breakdown Donut */}
-        <section
-          data-testid="analytics-industry-chart"
-          className="lg:col-span-6 rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 sm:p-6 flex flex-col justify-between gap-5"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="font-display text-base font-semibold text-white">
-                Revenue by Industry
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Share of active business net profit across sectors
-              </p>
-            </div>
-            <span className="font-mono-num text-xs text-slate-400">
+        <SectionCard
+          testId="analytics-industry-chart"
+          title="Revenue by Industry"
+          description="Share of active business net profit across sectors"
+          action={
+            <span className="font-mono-num text-xs text-[var(--text-secondary)]">
               {activeBusinesses.length} Active Lines
             </span>
-          </div>
-
+          }
+          className="lg:col-span-6 flex flex-col justify-between"
+        >
           {industrySlices.length === 0 ? (
-            <div className="py-10 text-center space-y-1.5">
-              <p className="text-sm font-semibold text-slate-200">No Active Revenue Lines</p>
-              <p className="text-xs text-slate-400">
-                Acquire your first business unit to chart industry diversification.
-              </p>
-            </div>
+            <EmptyState
+              icon={<BarChart3 className="w-5 h-5" />}
+              title="No Active Revenue Lines"
+              description="Acquire your first business unit to chart industry diversification."
+            />
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
               <div className="sm:col-span-5 flex items-center justify-center">
@@ -209,7 +233,7 @@ export const StatsView = React.memo(function StatsView({ state }: StatsViewProps
                     x="80"
                     y="75"
                     textAnchor="middle"
-                    className="fill-slate-400 text-[10px]"
+                    className="fill-[var(--text-secondary)] text-[10px]"
                   >
                     SECTORS
                   </text>
@@ -217,7 +241,7 @@ export const StatsView = React.memo(function StatsView({ state }: StatsViewProps
                     x="80"
                     y="95"
                     textAnchor="middle"
-                    className="fill-white text-[18px] font-bold font-mono-num"
+                    className="fill-[var(--text-primary)] text-[18px] font-bold font-mono-num"
                   >
                     {industrySlices.length}
                   </text>
@@ -236,9 +260,11 @@ export const StatsView = React.memo(function StatsView({ state }: StatsViewProps
                         style={{ backgroundColor: slice.color }}
                         aria-hidden="true"
                       />
-                      <span className="text-slate-200 truncate">{slice.industryName}</span>
+                      <span className="text-[var(--text-primary)] truncate">
+                        {slice.industryName}
+                      </span>
                     </span>
-                    <span className="font-mono-num text-slate-300 shrink-0">
+                    <span className="font-mono-num text-[var(--text-secondary)] shrink-0">
                       {slice.sharePct.toFixed(1)}% · {formatRate(slice.incomePerSec)}
                     </span>
                   </div>
@@ -246,286 +272,307 @@ export const StatsView = React.memo(function StatsView({ state }: StatsViewProps
               </div>
             </div>
           )}
-        </section>
+        </SectionCard>
 
         {/* Cash Flow Waterfall */}
-        <section
-          data-testid="analytics-waterfall-chart"
-          className="lg:col-span-6 rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 sm:p-6 flex flex-col justify-between gap-5"
+        <SectionCard
+          testId="analytics-waterfall-chart"
+          title="Cash Flow Waterfall"
+          description="Gross output to net profit per second"
+          action={
+            <StatusBadge
+              label={`Gross Margin ${efficiency.grossMarginPct.toFixed(1)}%`}
+              tone="info"
+            />
+          }
+          className="lg:col-span-6 flex flex-col justify-between"
+          contentClassName="space-y-3.5"
         >
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="font-display text-base font-semibold text-white">
-                Cash Flow Waterfall
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Per-second reconciliation from gross output to net profit
-              </p>
-            </div>
-            <span className="font-mono-num text-xs text-blue-400">
-              Gross Margin {efficiency.grossMarginPct.toFixed(1)}%
-            </span>
-          </div>
-
-          <div className="space-y-3.5">
-            {waterfall.map((item) => (
-              <div key={item.id} className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-300 font-medium">{item.label}</span>
-                  <span
-                    className={`font-mono-num font-semibold ${
-                      item.kind === 'outflow'
-                        ? item.amountPerSec < 0
-                          ? 'text-rose-400'
-                          : 'text-slate-400'
-                        : item.id === 'net'
-                          ? item.amountPerSec >= 0
-                            ? 'text-emerald-400'
-                            : 'text-rose-400'
-                          : 'text-sky-300'
-                    }`}
-                  >
-                    {item.amountPerSec < 0
-                      ? `-${formatRate(Math.abs(item.amountPerSec))}`
-                      : formatRate(item.amountPerSec)}
-                  </span>
-                </div>
-                <div className="w-full h-2.5 rounded-full bg-slate-800/90 overflow-hidden">
-                  <div
-                    className="h-full rounded-full transition-all duration-300"
-                    style={{
-                      width: `${Math.min(100, Math.max(item.amountPerSec !== 0 ? 2 : 0, item.pctOfGross))}%`,
-                      backgroundColor: item.color,
-                    }}
-                  />
-                </div>
+          {waterfall.map((item) => (
+            <div key={item.id} className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-[var(--text-secondary)] font-medium">{item.label}</span>
+                <span
+                  className={`font-mono-num font-semibold ${
+                    item.kind === 'outflow'
+                      ? item.amountPerSec < 0
+                        ? 'text-[var(--status-negative)]'
+                        : 'text-[var(--text-secondary)]'
+                      : item.id === 'net'
+                        ? item.amountPerSec >= 0
+                          ? 'text-[var(--status-positive)]'
+                          : 'text-[var(--status-negative)]'
+                        : 'text-[var(--accent-blue)]'
+                  }`}
+                >
+                  {item.amountPerSec < 0
+                    ? `-${formatRate(Math.abs(item.amountPerSec))}`
+                    : formatRate(item.amountPerSec)}
+                </span>
               </div>
-            ))}
-          </div>
-        </section>
+              <div className="w-full h-2.5 rounded-full bg-[var(--bg-secondary)] overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-all duration-300"
+                  style={{
+                    width: `${Math.min(100, Math.max(item.amountPerSec !== 0 ? 2 : 0, item.pctOfGross))}%`,
+                    backgroundColor: item.color,
+                  }}
+                />
+              </div>
+            </div>
+          ))}
+        </SectionCard>
       </div>
 
       {/* Historical Net Worth & Cash Flow Trajectory */}
-      <section
-        data-testid="analytics-history-chart"
-        className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 sm:p-6 space-y-4"
-      >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="font-display text-base font-semibold text-white">
-              Net Worth &amp; Cash Flow Trajectory
-            </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Live historical ledger across the last {state.finance.history.length} recorded empire snapshots
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-4 text-xs font-mono-num">
-            <span className="inline-flex items-center gap-1.5 text-amber-300">
-              <span className="w-2.5 h-0.5 bg-amber-400 inline-block" aria-hidden="true" />
+      <SectionCard
+        testId="analytics-history-chart"
+        title="Net Worth & Cash Flow Trajectory"
+        description={`Live historical ledger across the last ${state.finance.history.length} recorded empire snapshots`}
+        action={
+          <div className="flex flex-wrap items-center gap-3 text-xs font-mono-num">
+            <span className="inline-flex items-center gap-1.5 text-[var(--accent-gold)]">
+              <span className="w-2.5 h-0.5 bg-[var(--accent-gold)] inline-block" aria-hidden="true" />
               <span>Peak Worth: {formatCurrency(historySeries.peakNetWorth)}</span>
             </span>
-            <span className="inline-flex items-center gap-1.5 text-blue-300">
-              <span className="w-2.5 h-0.5 bg-blue-400 inline-block" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 text-[var(--accent-blue)]">
+              <span className="w-2.5 h-0.5 bg-[var(--accent-blue)] inline-block" aria-hidden="true" />
               <span>Peak Flow: {formatRate(historySeries.peakNetFlow)}</span>
             </span>
             <span
               className={
-                historySeries.netWorthDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                historySeries.netWorthDelta >= 0
+                  ? 'text-[var(--status-positive)]'
+                  : 'text-[var(--status-negative)]'
               }
             >
               Run Growth: {historySeries.netWorthDelta >= 0 ? '+' : ''}
               {formatCurrency(historySeries.netWorthDelta)}
             </span>
           </div>
-        </div>
-
+        }
+      >
         {historySeries.points.length === 0 ? (
-          <div className="py-8 text-center text-xs text-slate-400">
-            Financial snapshots record automatically every few seconds as your empire operates.
-          </div>
+          <EmptyState
+            icon={<Activity className="w-5 h-5" />}
+            title="Awaiting First Snapshots"
+            description="Financial snapshots record automatically every few seconds as your empire operates."
+          />
         ) : (
-          <div className="w-full overflow-hidden rounded-lg border border-slate-800/80 bg-[#0A1222] p-3">
-            <svg
-              viewBox="0 0 640 170"
-              className="w-full h-40 sm:h-44 select-none"
-              role="img"
-              aria-label="Empire Net Worth and Net Cash Flow historical trajectory chart"
-            >
-              <defs>
-                <linearGradient id="netWorthAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#FBBF24" stopOpacity="0.32" />
-                  <stop offset="100%" stopColor="#FBBF24" stopOpacity="0.02" />
-                </linearGradient>
-              </defs>
-              <line x1="8" y1="45" x2="632" y2="45" stroke="#1E293B" strokeDasharray="3 4" />
-              <line x1="8" y1="90" x2="632" y2="90" stroke="#1E293B" strokeDasharray="3 4" />
-              <line x1="8" y1="135" x2="632" y2="135" stroke="#1E293B" strokeDasharray="3 4" />
-              <polygon points={historySeries.netWorthArea} fill="url(#netWorthAreaGrad)" />
-              <polyline
-                fill="none"
-                stroke="#60A5FA"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeDasharray="5 3"
-                points={historySeries.netFlowPolyline}
-              />
-              <polyline
-                fill="none"
-                stroke="#FBBF24"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                points={historySeries.netWorthPolyline}
-              />
-            </svg>
+          <div className="space-y-2">
+            <div className="w-full overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3">
+              <div className="flex items-center justify-between text-[11px] font-mono-num text-[var(--text-secondary)] mb-1">
+                <span>Start: {formatCurrency(historySeries.startNetWorth)}</span>
+                <span>Latest: {formatCurrency(historySeries.latestNetWorth)}</span>
+              </div>
+              <svg
+                viewBox="0 0 640 170"
+                className="w-full h-40 sm:h-44 select-none"
+                role="img"
+                aria-label="Empire Net Worth and Net Cash Flow historical trajectory chart"
+              >
+                <defs>
+                  <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#D6AD55" stopOpacity="0.34" />
+                    <stop offset="100%" stopColor="#D6AD55" stopOpacity="0.02" />
+                  </linearGradient>
+                </defs>
+                <line x1="8" y1="45" x2="632" y2="45" stroke="#26374D" strokeDasharray="3 4" />
+                <line x1="8" y1="90" x2="632" y2="90" stroke="#26374D" strokeDasharray="3 4" />
+                <line x1="8" y1="135" x2="632" y2="135" stroke="#26374D" strokeDasharray="3 4" />
+                <polygon points={historySeries.netWorthArea} fill={`url(#${gradId})`} />
+                <polyline
+                  fill="none"
+                  stroke="#38A9F4"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeDasharray="5 3"
+                  points={historySeries.netFlowPolyline}
+                />
+                <polyline
+                  fill="none"
+                  stroke="#D6AD55"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  points={historySeries.netWorthPolyline}
+                />
+              </svg>
+              <div className="flex items-center justify-between text-[11px] font-mono-num text-[var(--text-secondary)] mt-1">
+                <span>{firstTimestamp || 'Start'}</span>
+                <span>{latestTimestamp || 'Now'}</span>
+              </div>
+            </div>
           </div>
         )}
-      </section>
+      </SectionCard>
 
-      {/* Structured 3-Section Operational Tables (replaces 32-box clutter) */}
+      {/* Structured 3-Section Operational Tables */}
       <section
         data-testid="stats-grid"
         className="grid grid-cols-1 lg:grid-cols-3 gap-6"
       >
-        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 space-y-3">
-          <h2 className="font-display text-sm font-semibold uppercase tracking-wider text-slate-300">
-            Balance Sheet & Earnings
-          </h2>
-          <dl className="divide-y divide-slate-800/80 text-xs">
+        <SectionCard
+          title="Balance Sheet & Earnings"
+          contentClassName="divide-y divide-[var(--border-subtle)] text-xs"
+        >
+          <dl className="divide-y divide-[var(--border-subtle)]">
             <div className="py-2 flex items-center justify-between gap-2">
-              <dt className="text-slate-400">Liquid Cash</dt>
-              <dd className="font-mono-num font-semibold text-emerald-400">{formatCurrency(state.cash)}</dd>
-            </div>
-            <div className="py-2 flex items-center justify-between gap-2">
-              <dt className="text-slate-400">Treasury Bank Balance</dt>
-              <dd className="font-mono-num font-semibold text-blue-400">{formatCurrency(state.finance.bankBalance)}</dd>
-            </div>
-            <div className="py-2 flex items-center justify-between gap-2">
-              <dt className="text-slate-400">Outstanding Liabilities</dt>
-              <dd className={`font-mono-num font-semibold ${totalLiabilities > 0 ? 'text-rose-400' : 'text-slate-200'}`}>
-                {formatCurrency(totalLiabilities)}
+              <dt className="text-[var(--text-secondary)]">Liquid Cash</dt>
+              <dd className="font-mono-num font-semibold text-[var(--status-positive)]">
+                <NumberDisplay value={state.cash} inspectable />
               </dd>
             </div>
             <div className="py-2 flex items-center justify-between gap-2">
-              <dt className="text-slate-400">Run Earnings</dt>
-              <dd className="font-mono-num font-semibold text-white">{formatCurrency(state.runEarnings)}</dd>
+              <dt className="text-[var(--text-secondary)]">Treasury Bank Balance</dt>
+              <dd className="font-mono-num font-semibold text-[var(--accent-blue)]">
+                <NumberDisplay value={state.finance.bankBalance} inspectable />
+              </dd>
             </div>
             <div className="py-2 flex items-center justify-between gap-2">
-              <dt className="text-slate-400">Lifetime Earnings</dt>
-              <dd className="font-mono-num font-semibold text-amber-400">{formatCurrency(state.lifetimeEarnings)}</dd>
+              <dt className="text-[var(--text-secondary)]">Outstanding Liabilities</dt>
+              <dd
+                className={`font-mono-num font-semibold ${
+                  totalLiabilities > 0 ? 'text-[var(--status-negative)]' : 'text-[var(--text-primary)]'
+                }`}
+              >
+                <NumberDisplay value={totalLiabilities} inspectable />
+              </dd>
             </div>
             <div className="py-2 flex items-center justify-between gap-2">
-              <dt className="text-slate-400">Economic Phase</dt>
-              <dd className="font-mono-num font-semibold text-blue-300">{state.finance.macro.phase}</dd>
+              <dt className="text-[var(--text-secondary)]">Run Earnings</dt>
+              <dd className="font-mono-num font-semibold text-[var(--text-primary)]">
+                <NumberDisplay value={state.runEarnings} inspectable />
+              </dd>
+            </div>
+            <div className="py-2 flex items-center justify-between gap-2">
+              <dt className="text-[var(--text-secondary)]">Lifetime Earnings</dt>
+              <dd className="font-mono-num font-semibold text-[var(--accent-gold)]">
+                <NumberDisplay value={state.lifetimeEarnings} inspectable />
+              </dd>
+            </div>
+            <div className="py-2 flex items-center justify-between gap-2">
+              <dt className="text-[var(--text-secondary)]">Economic Phase</dt>
+              <dd className="font-mono-num font-semibold text-[var(--accent-blue)]">
+                {state.finance.macro.phase}
+              </dd>
             </div>
           </dl>
-        </div>
+        </SectionCard>
 
-        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 space-y-3">
-          <h2 className="font-display text-sm font-semibold uppercase tracking-wider text-slate-300">
-            Operations & Global Footprint
-          </h2>
-          <dl className="divide-y divide-slate-800/80 text-xs">
+        <SectionCard title="Operations & Global Footprint">
+          <dl className="divide-y divide-[var(--border-subtle)] text-xs">
             <div className="py-2 flex items-center justify-between gap-2">
-              <dt className="text-slate-400">Business Units Owned</dt>
-              <dd className="font-mono-num font-semibold text-white">{totalUnits.toLocaleString()}</dd>
+              <dt className="text-[var(--text-secondary)]">Business Units Owned</dt>
+              <dd className="font-mono-num font-semibold text-[var(--text-primary)]">
+                {totalUnits.toLocaleString()}
+              </dd>
             </div>
             <div className="py-2 flex items-center justify-between gap-2">
-              <dt className="text-slate-400">Businesses Active</dt>
-              <dd className="font-mono-num font-semibold text-white">{activeBusinesses.length} / {ALL_BUSINESSES.length}</dd>
+              <dt className="text-[var(--text-secondary)]">Businesses Active</dt>
+              <dd className="font-mono-num font-semibold text-[var(--text-primary)]">
+                {activeBusinesses.length} / {ALL_BUSINESSES.length}
+              </dd>
             </div>
             <div className="py-2 flex items-center justify-between gap-2">
-              <dt className="text-slate-400">Managers & Upgrades</dt>
-              <dd className="font-mono-num font-semibold text-slate-200">
+              <dt className="text-[var(--text-secondary)]">Managers &amp; Upgrades</dt>
+              <dd className="font-mono-num font-semibold text-[var(--text-primary)]">
                 {hiredManagers}/{ORIGINAL_MANAGERS.length} Mgr · {boughtUpgrades}/{ORIGINAL_UPGRADES.length} Upg
               </dd>
             </div>
             <div className="py-2 flex items-center justify-between gap-2">
-              <dt className="text-slate-400">Workforce Headcount</dt>
-              <dd className="font-mono-num font-semibold text-blue-400">
+              <dt className="text-[var(--text-secondary)]">Workforce Headcount</dt>
+              <dd className="font-mono-num font-semibold text-[var(--accent-blue)]">
                 {hrMods.headcount} / {MAX_EMPLOYEES} ({hrMods.headcount === 0 ? '—' : `${hrMods.averageMorale.toFixed(0)}% morale`})
               </dd>
             </div>
             <div className="py-2 flex items-center justify-between gap-2">
-              <dt className="text-slate-400">Markets & Branches</dt>
-              <dd className="font-mono-num font-semibold text-white">
+              <dt className="text-[var(--text-secondary)]">Markets &amp; Branches</dt>
+              <dd className="font-mono-num font-semibold text-[var(--text-primary)]">
                 {globalSummary.unlockedMarketsCount}/{COUNTRY_MARKETS.length} Mkts · {globalSummary.totalBranchesCount} Br
               </dd>
             </div>
             <div className="py-2 flex items-center justify-between gap-2">
-              <dt className="text-slate-400">Global Branch Profit</dt>
-              <dd className={`font-mono-num font-semibold ${globalSummary.branchNetProfitPerSec >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+              <dt className="text-[var(--text-secondary)]">Global Branch Profit</dt>
+              <dd
+                className={`font-mono-num font-semibold ${
+                  globalSummary.branchNetProfitPerSec >= 0
+                    ? 'text-[var(--status-positive)]'
+                    : 'text-[var(--status-negative)]'
+                }`}
+              >
                 {formatRate(globalSummary.branchNetProfitPerSec)}
               </dd>
             </div>
           </dl>
-        </div>
+        </SectionCard>
 
-        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 space-y-3">
-          <h2 className="font-display text-sm font-semibold uppercase tracking-wider text-slate-300">
-            R&D, Rivalry & Progression
-          </h2>
-          <dl className="divide-y divide-slate-800/80 text-xs">
+        <SectionCard title="R&D, Rivalry & Progression">
+          <dl className="divide-y divide-[var(--border-subtle)] text-xs">
             <div className="py-2 flex items-center justify-between gap-2">
-              <dt className="text-slate-400">Corporate Rank</dt>
-              <dd className="font-mono-num font-semibold text-blue-400">
+              <dt className="text-[var(--text-secondary)]">Corporate Rank</dt>
+              <dd className="font-mono-num font-semibold text-[var(--accent-blue)]">
                 Rank {rankSummary.currentRank.rank} · {rankSummary.currentRank.title}
               </dd>
             </div>
             <div className="py-2 flex items-center justify-between gap-2">
-              <dt className="text-slate-400">Corporate XP</dt>
-              <dd className="font-mono-num font-semibold text-amber-400">
+              <dt className="text-[var(--text-secondary)]">Corporate XP</dt>
+              <dd className="font-mono-num font-semibold text-[var(--accent-gold)]">
                 {Math.floor(rankSummary.xp).toLocaleString()} XP
               </dd>
             </div>
             <div className="py-2 flex items-center justify-between gap-2">
-              <dt className="text-slate-400">Research Progress</dt>
-              <dd className="font-mono-num font-semibold text-emerald-400">
+              <dt className="text-[var(--text-secondary)]">Research Progress</dt>
+              <dd className="font-mono-num font-semibold text-[var(--status-positive)]">
                 {researchMods.unlockedCount}/{researchMods.totalNodes} ({state.research.researchPoints.toFixed(1)} RP)
               </dd>
             </div>
             <div className="py-2 flex items-center justify-between gap-2">
-              <dt className="text-slate-400">Market Standing</dt>
-              <dd className="font-mono-num font-semibold text-amber-300">
+              <dt className="text-[var(--text-secondary)]">Market Standing</dt>
+              <dd className="font-mono-num font-semibold text-[var(--accent-gold)]">
                 #{marketCompetition.playerEntry.rank}/{marketCompetition.rankings.length} ({marketCompetition.playerEntry.marketSharePct.toFixed(1)}%)
               </dd>
             </div>
             <div className="py-2 flex items-center justify-between gap-2">
-              <dt className="text-slate-400">Prestige & Click Power</dt>
-              <dd className="font-mono-num font-semibold text-amber-400">
+              <dt className="text-[var(--text-secondary)]">Prestige &amp; Click Power</dt>
+              <dd className="font-mono-num font-semibold text-[var(--accent-gold)]">
                 {state.prestigePoints} pts ({prestigeMult.toFixed(2)}x) · {formatCurrency(clickValue)}
               </dd>
             </div>
             <div className="py-2 flex items-center justify-between gap-2">
-              <dt className="text-slate-400">Offline Efficiency</dt>
-              <dd className="font-mono-num font-semibold text-blue-400">
+              <dt className="text-[var(--text-secondary)]">Offline Efficiency</dt>
+              <dd className="font-mono-num font-semibold text-[var(--accent-blue)]">
                 {Math.round(offlineEff * 100)}% ({state.totalClicks.toLocaleString()} clicks)
               </dd>
             </div>
           </dl>
-        </div>
+        </SectionCard>
       </section>
 
       {/* Top Revenue Contributors */}
-      <section className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="font-display text-lg font-semibold text-white">
-            Top Revenue Contributors
-          </h2>
-          <span className="font-mono-num text-xs text-slate-400">
-            Net Total: {formatRate(incomePerSec)}
+      <SectionCard
+        title="Top Revenue Contributors"
+        description="Share of domestic business operating profit (0% to 100%)"
+        action={
+          <span className="font-mono-num text-xs text-[var(--text-secondary)]">
+            Empire Net Total: {formatRate(incomePerSec)}
           </span>
-        </div>
-
+        }
+      >
         {sortedOwned.length === 0 ? (
-          <p className="text-sm text-slate-400">
-            Purchase at least one business to view live revenue share across your portfolio.
-          </p>
+          <EmptyState
+            icon={<Building2 className="w-5 h-5" />}
+            title="No Businesses Owned Yet"
+            description="Purchase at least one business to view live revenue share across your portfolio."
+          />
         ) : (
           <div className="space-y-3">
             {sortedOwned.map(({ biz, owned, income }) => {
-              const sharePct = preTaxProfit > 0 ? (income / preTaxProfit) * 100 : 0;
+              const sharePct =
+                totalDomesticBizIncome > 0
+                  ? Math.max(0, Math.min(100, (Math.max(0, income) / totalDomesticBizIncome) * 100))
+                  : 0;
               const style = getIndustryVisualStyle(biz.industryId);
               return (
                 <div key={biz.id} className="space-y-1.5">
@@ -536,21 +583,21 @@ export const StatsView = React.memo(function StatsView({ state }: StatsViewProps
                       >
                         <BusinessIcon iconKey={biz.iconKey} className="w-3.5 h-3.5" />
                       </span>
-                      <span className="text-slate-200 font-medium truncate">
+                      <span className="text-[var(--text-primary)] font-medium truncate">
                         {biz.name}{' '}
-                        <span className="text-slate-500">
+                        <span className="text-[var(--text-secondary)]">
                           ({owned} · {biz.industry})
                         </span>
                       </span>
                     </div>
-                    <span className="font-mono-num text-slate-300 shrink-0">
+                    <span className="font-mono-num text-[var(--text-primary)] shrink-0">
                       {formatRate(income)} · {sharePct.toFixed(1)}%
                     </span>
                   </div>
-                  <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                  <div className="w-full h-2 rounded-full bg-[var(--bg-secondary)] overflow-hidden">
                     <div
-                      className="h-full bg-emerald-500 transition-all duration-300"
-                      style={{ width: `${Math.min(100, sharePct)}%` }}
+                      className="h-full bg-[var(--status-positive)] transition-all duration-300"
+                      style={{ width: `${sharePct}%` }}
                     />
                   </div>
                 </div>
@@ -558,7 +605,7 @@ export const StatsView = React.memo(function StatsView({ state }: StatsViewProps
             })}
           </div>
         )}
-      </section>
+      </SectionCard>
     </div>
   );
 });

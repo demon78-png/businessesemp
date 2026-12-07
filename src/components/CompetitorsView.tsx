@@ -1,13 +1,16 @@
 import { useMemo, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   Briefcase,
   Building2,
   ChevronDown,
   ChevronUp,
   FlaskConical,
+  PieChart,
   RefreshCw,
   ShieldCheck,
+  Swords,
   Tag,
   Trophy,
 } from 'lucide-react';
@@ -33,6 +36,16 @@ import type {
   GameState,
   PricingStance,
 } from '../types/game';
+import {
+  ConfirmDialog,
+  EmptyState,
+  MetricCard,
+  NumberDisplay,
+  PageHeader,
+  SectionCard,
+  StatusBadge,
+} from './ui';
+import type { StatusTone } from './ui';
 
 interface CompetitorsViewProps {
   state: GameState;
@@ -46,13 +59,13 @@ type CompetitorsSubTab = 'rankings' | 'profiles' | 'ma' | 'activity';
 type ActivityFilter = 'all' | CompetitorActionType;
 
 const BAR_COLORS: Record<string, string> = {
-  player: 'bg-emerald-500',
-  comp_titan: 'bg-amber-400',
-  comp_global_corp: 'bg-blue-500',
+  player: 'bg-[var(--accent-emerald)]',
+  comp_titan: 'bg-[var(--accent-gold)]',
+  comp_global_corp: 'bg-[var(--accent-blue)]',
   comp_apex: 'bg-teal-400',
-  comp_vertex: 'bg-violet-500',
+  comp_vertex: 'bg-violet-400',
   comp_meridian: 'bg-cyan-400',
-  comp_nova: 'bg-rose-400',
+  comp_nova: 'bg-[var(--status-negative)]',
 };
 
 const ACTION_LABELS: Record<CompetitorActionType, string> = {
@@ -62,6 +75,15 @@ const ACTION_LABELS: Record<CompetitorActionType, string> = {
   pricing: 'Pricing',
   market_entry: 'Global',
   acquire: 'M&A Buyout',
+};
+
+const ACTION_TONES: Record<CompetitorActionType, StatusTone> = {
+  expand: 'positive',
+  hire: 'info',
+  research: 'info',
+  pricing: 'warning',
+  market_entry: 'gold',
+  acquire: 'gold',
 };
 
 const PRICING_ORDER: readonly PricingStance[] = ['discount', 'balanced', 'premium'];
@@ -77,6 +99,8 @@ export function CompetitorsView({
   const [selectedRivalId, setSelectedRivalId] = useState<string>(COMPETITOR_PROFILES[0].id);
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>('all');
   const [showRulesMatrix, setShowRulesMatrix] = useState(false);
+  const [confirmRestartRivals, setConfirmRestartRivals] = useState(false);
+  const [buyoutRivalId, setBuyoutRivalId] = useState<string | null>(null);
 
   const summary = useMemo(() => calculateMarketCompetitionSummary(state), [state]);
   const maBonus = useMemo(() => calculatePlayerMaBonus(state), [state]);
@@ -99,6 +123,15 @@ export function CompetitorsView({
   const selectedProfile = getCompetitorProfileById(selectedRival.id) ?? COMPETITOR_PROFILES[0];
   const selectedRankEntry = summary.rankings.find((r) => r.id === selectedRival.id);
 
+  const buyoutTargetRival = useMemo(
+    () => (buyoutRivalId ? state.competitors.rivals.find((r) => r.id === buyoutRivalId) ?? null : null),
+    [buyoutRivalId, state.competitors.rivals]
+  );
+  const buyoutTargetProfile = buyoutTargetRival
+    ? getCompetitorProfileById(buyoutTargetRival.id)
+    : undefined;
+  const buyoutTargetCost = buyoutTargetRival ? calculateRivalBuyoutCost(buyoutTargetRival) : 0;
+
   const filteredActivities = useMemo(() => {
     if (activityFilter === 'all') return state.competitors.activityLog;
     return state.competitors.activityLog.filter((a) => a.actionType === activityFilter);
@@ -110,117 +143,99 @@ export function CompetitorsView({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6 animate-view-enter">
       {/* Header + Sub-Tab Switcher */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-white">AI Competitors &amp; M&amp;A</h1>
-          <p className="text-sm text-slate-400 mt-0.5">
-            Track rival conglomerates, market share, dynamic pricing, and corporate buyouts
-          </p>
-        </div>
-
-        <div
-          role="tablist"
-          aria-label="Competitor sections"
-          className="inline-flex items-center p-1 rounded-lg bg-[#0A1222] border border-slate-800/80 self-start sm:self-auto overflow-x-auto max-w-full"
-        >
-          {(
-            [
-              { id: 'rankings', label: 'Rankings' },
-              { id: 'profiles', label: 'Profiles' },
-              { id: 'ma', label: 'M&A Desk' },
-              { id: 'activity', label: 'Activity Feed' },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={subTab === tab.id}
-              data-testid={`competitors-tab-${tab.id}`}
-              onClick={() => setSubTab(tab.id)}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                subTab === tab.id
-                  ? 'bg-blue-600 text-white'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <PageHeader
+        title="AI Competitors & M&A"
+        subtitle="Track rival conglomerates, market share, dynamic pricing, and corporate buyouts."
+        actions={
+          <div
+            role="tablist"
+            aria-label="Competitor sections"
+            className="inline-flex items-center p-1 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-subtle)] overflow-x-auto max-w-full"
+          >
+            {(
+              [
+                { id: 'rankings', label: 'Rankings' },
+                { id: 'profiles', label: 'Profiles' },
+                { id: 'ma', label: 'M&A Desk' },
+                { id: 'activity', label: 'Activity Feed' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={subTab === tab.id}
+                data-testid={`competitors-tab-${tab.id}`}
+                onClick={() => setSubTab(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  subTab === tab.id
+                    ? 'bg-[var(--accent-blue)] text-[#080F20] font-bold'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        }
+      />
 
       {/* Top Market Overview KPIs */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-4 space-y-1">
-          <p className="text-xs text-slate-400">Your Global Rank</p>
-          <p
-            data-testid="competitors-player-rank"
-            className="font-mono-num text-lg sm:text-xl font-bold text-amber-400"
-          >
-            #{summary.playerEntry.rank} / {summary.rankings.length}
-          </p>
-          <p className="text-[11px] text-slate-400 font-mono-num">
-            {formatCurrency(summary.playerEntry.netWorth)} net worth
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-4 space-y-1">
-          <p className="text-xs text-slate-400">Your Market Share</p>
-          <p
-            data-testid="competitors-player-share"
-            className="font-mono-num text-lg sm:text-xl font-bold text-emerald-400"
-          >
-            {summary.playerEntry.marketSharePct.toFixed(1)}%
-          </p>
-          <p className="text-[11px] text-slate-400 font-mono-num">
-            {formatRate(summary.playerEntry.revenuePerSec)} gross revenue
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-4 space-y-1">
-          <p className="text-xs text-slate-400">Top AI Rival</p>
-          <p className="font-display text-base sm:text-lg font-bold text-white truncate">
-            {leadingRival.name}
-          </p>
-          <p className="text-[11px] text-slate-400 font-mono-num">
-            {leadingRival.marketSharePct.toFixed(1)}% share · {formatRate(leadingRival.revenuePerSec)}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-4 space-y-1">
-          <p className="text-xs text-slate-400">Competition Level</p>
-          <p
-            data-testid="competitors-active-difficulty"
-            className="font-display text-lg sm:text-xl font-bold text-blue-400"
-          >
-            {currentDiff.name}
-          </p>
-          <p className="text-[11px] text-slate-400 font-mono-num">
-            {currentDiff.growthMultiplier.toFixed(2)}x pace · {currentDiff.decisionIntervalSeconds}s cycle
-          </p>
-        </div>
+      <section aria-label="Market standings summary" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <MetricCard
+          label="Your Global Rank"
+          testId="competitors-player-rank"
+          value={`#${summary.playerEntry.rank} / ${summary.rankings.length}`}
+          detail={`${formatCurrency(summary.playerEntry.netWorth)} net worth`}
+          tone="gold"
+          icon={<Trophy className="w-4 h-4" />}
+        />
+        <MetricCard
+          label="Your Market Share"
+          testId="competitors-player-share"
+          value={`${summary.playerEntry.marketSharePct.toFixed(1)}%`}
+          detail={`${formatRate(summary.playerEntry.revenuePerSec)} gross revenue`}
+          tone="emerald"
+          icon={<PieChart className="w-4 h-4" />}
+        />
+        <MetricCard
+          label="Top AI Rival"
+          value={<span className="font-display text-base sm:text-lg truncate block">{leadingRival.name}</span>}
+          detail={`${leadingRival.marketSharePct.toFixed(1)}% share · ${formatRate(leadingRival.revenuePerSec)}`}
+          tone="neutral"
+          icon={<Swords className="w-4 h-4" />}
+        />
+        <MetricCard
+          label="Competition Level"
+          testId="competitors-active-difficulty"
+          value={<span className="font-display text-lg sm:text-xl">{currentDiff.name}</span>}
+          detail={`${currentDiff.growthMultiplier.toFixed(2)}x pace · ${currentDiff.decisionIntervalSeconds}s cycle`}
+          tone="blue"
+          icon={<ShieldCheck className="w-4 h-4" />}
+        />
       </section>
 
       {/* Difficulty & Player Pricing Controls */}
-      <section className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-4 space-y-4">
+      <SectionCard contentClassName="space-y-4">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           {/* 5 Difficulty Levels */}
           <div className="lg:col-span-7 space-y-2.5">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <h2 className="font-display text-sm font-semibold text-white">
+                <h2 className="font-display text-sm font-semibold text-[var(--text-primary)]">
                   AI Difficulty Level (5 Tiers)
                 </h2>
-                <p className="text-xs text-slate-400 mt-0.5 line-clamp-2">{currentDiff.description}</p>
+                <p className="text-xs text-[var(--text-secondary)] mt-0.5 line-clamp-2">
+                  {currentDiff.description}
+                </p>
               </div>
               <button
                 type="button"
                 data-testid="competitors-reset-rivals"
-                onClick={() => onSelectDifficulty(currentDiff.id, true)}
-                className="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-800 text-xs font-medium text-slate-200 transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                onClick={() => setConfirmRestartRivals(true)}
+                className="min-h-[34px] px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:border-[var(--accent-blue)] text-xs font-medium text-[var(--text-primary)] transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
               >
                 <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Restart Rivals</span>
@@ -230,21 +245,23 @@ export function CompetitorsView({
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               {COMPETITOR_DIFFICULTIES.map((diff, idx) => {
                 const active = diff.id === currentDiff.id;
-                const spanLastMobile = idx === COMPETITOR_DIFFICULTIES.length - 1 ? 'col-span-2 sm:col-span-1' : '';
+                const spanLastMobile =
+                  idx === COMPETITOR_DIFFICULTIES.length - 1 ? 'col-span-2 sm:col-span-1' : '';
                 return (
                   <button
                     key={diff.id}
                     type="button"
                     data-testid={`difficulty-${diff.id}`}
+                    aria-pressed={active}
                     onClick={() => onSelectDifficulty(diff.id, false)}
                     className={`px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer ${spanLastMobile} ${
                       active
-                        ? 'bg-blue-600/20 border-blue-500/60 text-white'
-                        : 'bg-[#0A1222] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                        ? 'bg-[#38A9F4]/15 border-[#38A9F4]/60 text-[var(--text-primary)]'
+                        : 'bg-[var(--bg-secondary)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[#38A9F4]/40'
                     }`}
                   >
                     <div className="text-xs font-semibold truncate">{diff.name}</div>
-                    <div className="font-mono-num text-[11px] text-slate-400 mt-0.5 whitespace-nowrap">
+                    <div className="font-mono-num text-[11px] opacity-80 mt-0.5 whitespace-nowrap">
                       {diff.growthMultiplier.toFixed(2)}x · {diff.decisionIntervalSeconds}s
                     </div>
                   </button>
@@ -254,12 +271,12 @@ export function CompetitorsView({
           </div>
 
           {/* Player Pricing Stance */}
-          <div className="lg:col-span-5 space-y-2.5 lg:border-l lg:border-slate-800/80 lg:pl-4">
+          <div className="lg:col-span-5 flex flex-col justify-between gap-2.5 lg:border-l lg:border-[var(--border-subtle)] lg:pl-4">
             <div>
-              <h2 className="font-display text-sm font-semibold text-white">
+              <h2 className="font-display text-sm font-semibold text-[var(--text-primary)]">
                 Your Pricing Strategy
               </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                 {PRICING_STANCE_CONFIG[summary.playerPricingStance].summary}
               </p>
             </div>
@@ -272,11 +289,12 @@ export function CompetitorsView({
                     key={stance}
                     type="button"
                     data-testid={`pricing-${stance}`}
+                    aria-pressed={active}
                     onClick={() => onSetPricingStance(stance)}
                     className={`px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
                       active
-                        ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
-                        : 'bg-[#0A1222] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                        ? 'bg-[#19C995]/15 border-[#19C995]/55 text-[var(--accent-emerald)]'
+                        : 'bg-[var(--bg-secondary)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[#19C995]/40'
                     }`}
                   >
                     <div className="text-xs font-semibold truncate">
@@ -286,7 +304,7 @@ export function CompetitorsView({
                           ? 'Balanced'
                           : 'Premium'}
                     </div>
-                    <div className="font-mono-num text-[11px] opacity-80 mt-0.5">
+                    <div className="font-mono-num text-[11px] opacity-85 mt-0.5">
                       {cfg.marginMultiplier.toFixed(2)}x rev
                     </div>
                   </button>
@@ -297,15 +315,15 @@ export function CompetitorsView({
         </div>
 
         {/* Transparent Rules Disclosure */}
-        <div className="pt-2.5 border-t border-slate-800/80">
+        <div className="pt-3 border-t border-[var(--border-subtle)]">
           <button
             type="button"
             aria-expanded={showRulesMatrix}
             onClick={() => setShowRulesMatrix((v) => !v)}
-            className="text-xs font-medium text-blue-400 hover:text-blue-300 transition-colors cursor-pointer inline-flex items-center gap-1.5"
+            className="text-xs font-medium text-[var(--accent-blue)] hover:underline transition-colors cursor-pointer inline-flex items-center gap-1.5"
           >
             <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Fair Simulation Rules & Difficulty Scaling Breakdown</span>
+            <span>Fair Simulation Rules &amp; Difficulty Scaling Breakdown</span>
             {showRulesMatrix ? (
               <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
             ) : (
@@ -315,40 +333,50 @@ export function CompetitorsView({
 
           {showRulesMatrix && (
             <div className="mt-3 space-y-3">
-              <p className="text-xs text-slate-400 leading-relaxed">
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                 AI conglomerates earn cash directly from their operating units under the same macroeconomic phase (
-                <strong className="text-slate-200">{state.finance.macro.phase}</strong> ·{' '}
-                <span className="font-mono-num text-slate-200">
+                <strong className="text-[var(--text-primary)]">{state.finance.macro.phase}</strong> ·{' '}
+                <span className="font-mono-num text-[var(--text-primary)]">
                   {state.finance.macro.demandMultiplier.toFixed(2)}x
                 </span>{' '}
-                demand) as your empire and must pay full unit, hiring, R&D, market-entry, and buyout costs from their cash balance—no hidden rubber-banding.
+                demand) as your empire and must pay full unit, hiring, R&amp;D, market-entry, and buyout costs from their cash balance—no hidden rubber-banding.
               </p>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
+              <div className="overflow-x-auto -mx-2 px-2">
+                <table className="w-full min-w-[540px] text-left text-xs">
                   <thead>
-                    <tr className="border-b border-slate-800 text-slate-400">
+                    <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
                       <th className="py-2 pr-3 font-medium">Difficulty</th>
                       <th className="py-2 px-3 font-medium text-right">Seed Cash</th>
                       <th className="py-2 px-3 font-medium text-right">Action Cadence</th>
                       <th className="py-2 px-3 font-medium text-right">Growth Factor</th>
                       <th className="py-2 px-3 font-medium text-right">Efficiency</th>
-                      <th className="py-2 px-3 font-medium text-right">R&D Cost</th>
-                      <th className="py-2 pl-3 font-medium text-right">M&A Reserve</th>
+                      <th className="py-2 px-3 font-medium text-right">R&amp;D Cost</th>
+                      <th className="py-2 pl-3 font-medium text-right">M&amp;A Reserve</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/60 font-mono-num">
+                  <tbody className="divide-y divide-[var(--border-subtle)]/60 font-mono-num">
                     {COMPETITOR_DIFFICULTIES.map((d) => (
                       <tr
                         key={d.id}
-                        className={d.id === currentDiff.id ? 'text-blue-300 bg-blue-500/5' : 'text-slate-300'}
+                        className={
+                          d.id === currentDiff.id
+                            ? 'text-[var(--accent-blue)] bg-[#38A9F4]/8'
+                            : 'text-[var(--text-secondary)]'
+                        }
                       >
-                        <td className="py-2 pr-3 font-sans font-semibold">{d.name}</td>
+                        <td className="py-2 pr-3 font-sans font-semibold text-[var(--text-primary)]">
+                          {d.name}
+                        </td>
                         <td className="py-2 px-3 text-right">{formatCurrency(d.startingCapital)}</td>
                         <td className="py-2 px-3 text-right">Every {d.decisionIntervalSeconds}s</td>
                         <td className="py-2 px-3 text-right">{d.growthMultiplier.toFixed(2)}x</td>
-                        <td className="py-2 px-3 text-right">{d.operatingEfficiencyMultiplier.toFixed(2)}x</td>
+                        <td className="py-2 px-3 text-right">
+                          {d.operatingEfficiencyMultiplier.toFixed(2)}x
+                        </td>
                         <td className="py-2 px-3 text-right">{d.researchCostMultiplier.toFixed(2)}x</td>
-                        <td className="py-2 pl-3 text-right">{d.acquisitionThresholdMultiplier.toFixed(2)}x</td>
+                        <td className="py-2 pl-3 text-right">
+                          {d.acquisitionThresholdMultiplier.toFixed(2)}x
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -357,36 +385,32 @@ export function CompetitorsView({
             </div>
           )}
         </div>
-      </section>
+      </SectionCard>
 
       {/* SUB-TAB 1: RANKINGS & MARKET SHARE */}
       {subTab === 'rankings' && (
         <div className="space-y-4">
-          {/* Stacked Global Market Share Bar */}
-          <section className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="font-display text-base font-semibold text-white">
-                  Global Market Share Distribution
-                </h2>
-                <p className="text-xs text-slate-400">
-                  Combined active sector flow: <span className="font-mono-num text-slate-200">{formatRate(summary.totalMarketRevenuePerSec)}</span>
-                </p>
-              </div>
-              <span className="text-xs text-slate-400">
-                Click any competitor row below to inspect its strategy
+          <SectionCard
+            title="Global Market Share Distribution"
+            description={`Combined active sector flow: ${formatRate(summary.totalMarketRevenuePerSec)}`}
+            action={
+              <span className="text-xs text-[var(--text-secondary)]">
+                Select any rival row below to inspect its strategy
               </span>
-            </div>
-
-            <div className="w-full h-4 rounded-full bg-slate-900 overflow-hidden flex border border-slate-800">
-              {summary.rankings.map((entry) => (
-                <div
-                  key={entry.id}
-                  title={`${entry.name}: ${entry.marketSharePct.toFixed(1)}%`}
-                  className={`${BAR_COLORS[entry.id] ?? 'bg-slate-500'} h-full transition-all duration-300`}
-                  style={{ width: `${Math.max(1.5, entry.marketSharePct)}%` }}
-                />
-              ))}
+            }
+            contentClassName="space-y-3"
+          >
+            <div className="w-full h-4 rounded-full bg-[var(--bg-secondary)] overflow-hidden flex border border-[var(--border-subtle)]">
+              {summary.rankings
+                .filter((entry) => entry.marketSharePct > 0)
+                .map((entry) => (
+                  <div
+                    key={entry.id}
+                    title={`${entry.name}: ${entry.marketSharePct.toFixed(1)}%`}
+                    className={`${BAR_COLORS[entry.id] ?? 'bg-slate-500'} h-full transition-all duration-300`}
+                    style={{ width: `${entry.marketSharePct}%`, minWidth: '4px' }}
+                  />
+                ))}
             </div>
 
             <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs">
@@ -396,36 +420,42 @@ export function CompetitorsView({
                     className={`w-2.5 h-2.5 rounded-sm ${BAR_COLORS[entry.id] ?? 'bg-slate-500'}`}
                     aria-hidden="true"
                   />
-                  <span className={entry.isPlayer ? 'text-emerald-300 font-semibold' : 'text-slate-300'}>
+                  <span
+                    className={
+                      entry.isPlayer
+                        ? 'text-[var(--accent-emerald)] font-semibold'
+                        : 'text-[var(--text-primary)]'
+                    }
+                  >
                     {entry.name}
                   </span>
-                  <span className="font-mono-num text-slate-400">
+                  <span className="font-mono-num text-[var(--text-secondary)]">
                     {entry.marketSharePct.toFixed(1)}%
                   </span>
                 </div>
               ))}
             </div>
-          </section>
+          </SectionCard>
 
-          {/* Corporate Leaderboard Table */}
-          <section className="rounded-xl border border-slate-800/80 bg-[#0F192D] overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-800/80 flex items-center justify-between">
-              <h2 className="font-display text-base font-semibold text-white flex items-center gap-2">
-                <Trophy className="w-4 h-4 text-amber-400" aria-hidden="true" />
-                <span>Global Corporate Standings</span>
-              </h2>
-              <span className="text-xs text-slate-400">Ranked by Net Worth</span>
-            </div>
-
+          <SectionCard
+            title="Global Corporate Standings"
+            action={
+              <span className="text-xs text-[var(--text-secondary)] inline-flex items-center gap-1.5">
+                <Trophy className="w-3.5 h-3.5 text-[var(--accent-gold)]" aria-hidden="true" />
+                <span>Ranked by Net Worth</span>
+              </span>
+            }
+            contentClassName="-mx-5 sm:-mx-6 -mb-5 sm:-mb-6"
+          >
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs sm:text-sm">
+              <table className="w-full min-w-[780px] text-left text-xs sm:text-sm">
                 <thead>
-                  <tr className="border-b border-slate-800/80 text-slate-400 text-xs">
+                  <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] text-xs">
                     <th className="py-3 px-4 font-medium">Rank</th>
                     <th className="py-3 px-4 font-medium">Corporation</th>
                     <th className="py-3 px-3 font-medium text-right">Units</th>
                     <th className="py-3 px-3 font-medium text-right">Staff</th>
-                    <th className="py-3 px-3 font-medium text-right">R&D</th>
+                    <th className="py-3 px-3 font-medium text-right">R&amp;D</th>
                     <th className="py-3 px-3 font-medium text-right">Markets</th>
                     <th className="py-3 px-3 font-medium text-right">M&amp;A</th>
                     <th className="py-3 px-3 font-medium">Pricing</th>
@@ -434,66 +464,82 @@ export function CompetitorsView({
                     <th className="py-3 px-4 font-medium text-right">Share</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/70">
-                  {summary.rankings.map((entry) => (
-                    <tr
-                      key={entry.id}
-                      onClick={!entry.isPlayer ? () => handleInspectRival(entry.id) : undefined}
-                      className={
-                        entry.isPlayer
-                          ? 'bg-emerald-500/10 text-white'
-                          : entry.acquiredByPlayer
-                            ? 'bg-slate-900/40 text-slate-400 cursor-pointer'
-                            : 'hover:bg-slate-800/40 text-slate-200 cursor-pointer transition-colors'
-                      }
-                    >
-                      <td className="py-3 px-4 font-mono-num font-bold text-amber-400">
-                        {entry.acquiredByPlayer ? 'ACQ' : `#${entry.rank}`}
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="font-semibold text-white flex items-center gap-2">
-                          <span>{entry.name}</span>
-                          {entry.acquiredByPlayer && (
-                            <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
-                              Acquired
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-slate-400">{entry.archetype}</div>
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono-num">
-                        {entry.unitsOwned.toLocaleString()}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono-num">
-                        {entry.employees.toLocaleString()}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono-num">
-                        Lv.{entry.researchLevel}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono-num">
-                        {entry.marketsUnlocked} / 20
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono-num text-amber-300">
-                        {entry.acquisitions}
-                      </td>
-                      <td className="py-3 px-3 text-xs capitalize text-slate-300">
-                        {entry.pricingStance}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono-num text-emerald-400">
-                        {formatRate(entry.revenuePerSec)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono-num font-semibold">
-                        {formatCurrency(entry.netWorth)}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono-num font-bold text-blue-300">
-                        {entry.marketSharePct.toFixed(1)}%
-                      </td>
-                    </tr>
-                  ))}
+                <tbody className="divide-y divide-[var(--border-subtle)]/60">
+                  {summary.rankings.map((entry) => {
+                    const clickable = !entry.isPlayer;
+                    return (
+                      <tr
+                        key={entry.id}
+                        tabIndex={clickable ? 0 : undefined}
+                        role={clickable ? 'button' : undefined}
+                        aria-label={clickable ? `Inspect ${entry.name} profile` : undefined}
+                        onClick={clickable ? () => handleInspectRival(entry.id) : undefined}
+                        onKeyDown={
+                          clickable
+                            ? (e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  handleInspectRival(entry.id);
+                                }
+                              }
+                            : undefined
+                        }
+                        className={
+                          entry.isPlayer
+                            ? 'bg-[#19C995]/10 text-[var(--text-primary)]'
+                            : entry.acquiredByPlayer
+                              ? 'bg-[var(--bg-secondary)]/60 text-[var(--text-secondary)] cursor-pointer'
+                              : 'hover:bg-[var(--surface-elevated)]/55 text-[var(--text-primary)] cursor-pointer transition-colors'
+                        }
+                      >
+                        <td className="py-3 px-4 font-mono-num font-bold text-[var(--accent-gold)]">
+                          {entry.acquiredByPlayer ? 'ACQ' : `#${entry.rank}`}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-[var(--text-primary)] flex items-center gap-2">
+                            <span>{entry.name}</span>
+                            {entry.acquiredByPlayer && (
+                              <StatusBadge label="Acquired" tone="positive" />
+                            )}
+                          </div>
+                          <div className="text-[11px] text-[var(--text-secondary)]">
+                            {entry.archetype}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono-num">
+                          {entry.unitsOwned.toLocaleString('en-US')}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono-num">
+                          {entry.employees.toLocaleString('en-US')}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono-num">
+                          Lv.{entry.researchLevel}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono-num">
+                          {entry.marketsUnlocked} / 20
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono-num text-[var(--accent-gold)]">
+                          {entry.acquisitions}
+                        </td>
+                        <td className="py-3 px-3 text-xs capitalize text-[var(--text-secondary)]">
+                          {entry.pricingStance}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono-num text-[var(--status-positive)]">
+                          {formatRate(entry.revenuePerSec)}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono-num font-semibold">
+                          <NumberDisplay value={entry.netWorth} inspectable />
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono-num font-bold text-[var(--accent-blue)]">
+                          {entry.marketSharePct.toFixed(1)}%
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
-          </section>
+          </SectionCard>
         </div>
       )}
 
@@ -515,52 +561,52 @@ export function CompetitorsView({
                   onClick={() => setSelectedRivalId(rival.id)}
                   className={`rounded-xl border p-4 text-left transition-colors cursor-pointer space-y-3 ${
                     isSelected
-                      ? 'bg-[#13213B] border-blue-500/70'
-                      : 'bg-[#0F192D] border-slate-800/80 hover:border-slate-700'
+                      ? 'bg-[var(--surface-elevated)] border-[#38A9F4]/65'
+                      : 'bg-[var(--surface-card)] border-[var(--border-subtle)] hover:border-[#38A9F4]/40'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="text-[11px] text-slate-400 truncate">
+                      <div className="text-[11px] text-[var(--text-secondary)] truncate">
                         {profile.archetype} · {profile.headquarters}
                       </div>
-                      <h3 className="font-display text-base font-bold text-white truncate mt-0.5">
+                      <h3 className="font-display text-base font-bold text-[var(--text-primary)] truncate mt-0.5">
                         {profile.name}
                       </h3>
                     </div>
-                    <span className="font-mono-num text-xs font-bold text-amber-400 shrink-0">
-                      #{rankEntry?.rank ?? '-'}
+                    <span className="font-mono-num text-xs font-bold text-[var(--accent-gold)] shrink-0">
+                      {rival.acquiredByPlayer ? 'ACQ' : `#${rankEntry?.rank ?? '-'}`}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800/70 text-xs">
+                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--border-subtle)] text-xs">
                     <div>
-                      <span className="text-slate-400">Net Worth</span>
-                      <div className="font-mono-num font-bold text-white">
+                      <span className="text-[var(--text-secondary)]">Net Worth</span>
+                      <div className="font-mono-num font-bold text-[var(--text-primary)]">
                         {formatCurrency(rankEntry?.netWorth ?? rival.netWorth)}
                       </div>
                     </div>
                     <div>
-                      <span className="text-slate-400">Market Share</span>
-                      <div className="font-mono-num font-bold text-blue-300">
+                      <span className="text-[var(--text-secondary)]">Market Share</span>
+                      <div className="font-mono-num font-bold text-[var(--accent-blue)]">
                         {(rankEntry?.marketSharePct ?? 0).toFixed(1)}%
                       </div>
                     </div>
                     <div>
-                      <span className="text-slate-400">Revenue / s</span>
-                      <div className="font-mono-num text-emerald-400">
+                      <span className="text-[var(--text-secondary)]">Revenue / s</span>
+                      <div className="font-mono-num text-[var(--status-positive)]">
                         {formatRate(rankEntry?.revenuePerSec ?? rival.revenuePerSec)}
                       </div>
                     </div>
                     <div>
-                      <span className="text-slate-400">Scale</span>
-                      <div className="font-mono-num text-slate-200">
-                        {rival.unitsOwned}u · R&D {rival.researchLevel} · {rival.acquisitions} M&A
+                      <span className="text-[var(--text-secondary)]">Scale</span>
+                      <div className="font-mono-num text-[var(--text-primary)]">
+                        {rival.unitsOwned}u · R&amp;D {rival.researchLevel} · {rival.acquisitions} M&amp;A
                       </div>
                     </div>
                   </div>
 
-                  <p className="text-xs text-slate-400 line-clamp-2 pt-1 border-t border-slate-800/50">
+                  <p className="text-xs text-[var(--text-secondary)] line-clamp-2 pt-1 border-t border-[var(--border-subtle)]/60">
                     {rival.lastActionSummary}
                   </p>
                 </button>
@@ -569,78 +615,79 @@ export function CompetitorsView({
           </section>
 
           {/* Selected Competitor Inspector */}
-          <aside className="lg:col-span-5 rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 space-y-5 lg:sticky lg:top-20">
+          <aside className="lg:col-span-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-5 lg:sticky lg:top-20">
             <div className="space-y-1">
-              <div className="text-xs text-slate-400">
+              <div className="text-xs text-[var(--text-secondary)]">
                 {selectedProfile.archetype} · {selectedProfile.headquarters}
               </div>
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-display text-xl font-bold text-white">
+                <h2 className="font-display text-xl font-bold text-[var(--text-primary)]">
                   {selectedProfile.name}
                 </h2>
-                <span className="font-mono-num text-sm font-bold text-amber-400">
-                  Rank #{selectedRankEntry?.rank ?? '-'}
-                </span>
+                <StatusBadge
+                  tone="gold"
+                  label={selectedRival.acquiredByPlayer ? 'Acquired' : `Rank #${selectedRankEntry?.rank ?? '-'}`}
+                />
               </div>
-              <p className="text-xs text-slate-300 leading-relaxed pt-1">
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed pt-1">
                 {selectedProfile.description}
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 pt-3 border-t border-slate-800/80 text-xs">
+            <div className="grid grid-cols-2 gap-3 pt-3 border-t border-[var(--border-subtle)] text-xs">
               <div>
-                <p className="text-slate-400">Cash Reserves</p>
-                <p className="font-mono-num text-sm font-bold text-emerald-400">
-                  {formatCurrency(selectedRival.cash)}
+                <p className="text-[var(--text-secondary)]">Cash Reserves</p>
+                <p className="font-mono-num text-sm font-bold text-[var(--status-positive)]">
+                  <NumberDisplay value={selectedRival.cash} inspectable />
                 </p>
               </div>
               <div>
-                <p className="text-slate-400">Estimated Net Worth</p>
-                <p className="font-mono-num text-sm font-bold text-white">
-                  {formatCurrency(selectedRankEntry?.netWorth ?? selectedRival.netWorth)}
+                <p className="text-[var(--text-secondary)]">Estimated Net Worth</p>
+                <p className="font-mono-num text-sm font-bold text-[var(--text-primary)]">
+                  <NumberDisplay value={selectedRankEntry?.netWorth ?? selectedRival.netWorth} inspectable />
                 </p>
               </div>
               <div>
-                <p className="text-slate-400">Units & Employees</p>
-                <p className="font-mono-num text-sm font-semibold text-slate-200">
+                <p className="text-[var(--text-secondary)]">Units &amp; Employees</p>
+                <p className="font-mono-num text-sm font-semibold text-[var(--text-primary)]">
                   {selectedRival.unitsOwned} units · {selectedRival.employees} staff
                 </p>
               </div>
               <div>
-                <p className="text-slate-400">R&D & Global Markets</p>
-                <p className="font-mono-num text-sm font-semibold text-blue-300">
-                  R&D Lv.{selectedRival.researchLevel} · {selectedRival.marketsUnlocked} / 20
+                <p className="text-[var(--text-secondary)]">R&amp;D &amp; Global Markets</p>
+                <p className="font-mono-num text-sm font-semibold text-[var(--accent-blue)]">
+                  R&amp;D Lv.{selectedRival.researchLevel} · {selectedRival.marketsUnlocked} / 20
                 </p>
               </div>
             </div>
 
-            <div className="pt-3 border-t border-slate-800/80 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-400 flex items-center gap-1.5">
+            <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--text-secondary)] flex items-center gap-1.5">
                   <Tag className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Pricing Strategy</span>
                 </span>
-                <span className="font-semibold text-white">
+                <span className="font-semibold text-[var(--text-primary)]">
                   {PRICING_STANCE_CONFIG[selectedRival.pricingStance].label} ({selectedRival.priceMultiplier.toFixed(2)}x)
                 </span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-slate-400 flex items-center gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--text-secondary)] flex items-center gap-1.5">
                   <FlaskConical className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Next R&D Milestone</span>
+                  <span>Next R&amp;D Milestone</span>
                 </span>
-                <span className="font-mono-num text-slate-200">
+                <span className="font-mono-num text-[var(--text-primary)]">
                   {formatCurrency(
                     calculateCompetitorResearchCost(selectedRival.researchLevel, currentDiff)
                   )}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-slate-400 flex items-center gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--text-secondary)] flex items-center gap-1.5">
                   <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Next M&A Reserve Target</span>
+                  <span>Next M&amp;A Reserve Target</span>
                 </span>
-                <span className="font-mono-num text-slate-200">
+                <span className="font-mono-num text-[var(--text-primary)]">
                   {formatCurrency(
                     calculateCompetitorAcquisitionCost(selectedRival, currentDiff)
                   )}
@@ -648,21 +695,24 @@ export function CompetitorsView({
               </div>
             </div>
 
-            <div className="pt-3 border-t border-slate-800/80 space-y-2">
-              <h3 className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Briefcase className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+            <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
+              <h3 className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                <Briefcase className="w-3.5 h-3.5 text-[var(--accent-gold)]" aria-hidden="true" />
                 <span>Acquired Businesses ({selectedRival.acquiredEntities.length})</span>
               </h3>
               {selectedRival.acquiredEntities.length === 0 ? (
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-[var(--text-secondary)]">
                   No corporate acquisitions completed yet in this run.
                 </p>
               ) : (
-                <ul className="space-y-1 text-xs text-slate-300">
+                <ul className="space-y-1 text-xs text-[var(--text-primary)]">
                   {selectedRival.acquiredEntities.map((entity) => (
-                    <li key={entity} className="flex items-center justify-between py-1 border-b border-slate-800/50 last:border-b-0">
+                    <li
+                      key={entity}
+                      className="flex items-center justify-between py-1 border-b border-[var(--border-subtle)]/60 last:border-b-0"
+                    >
                       <span>{entity}</span>
-                      <span className="text-emerald-400 text-[11px]">Consolidated</span>
+                      <span className="text-[var(--status-positive)] text-[11px]">Consolidated</span>
                     </li>
                   ))}
                 </ul>
@@ -670,9 +720,9 @@ export function CompetitorsView({
             </div>
 
             {/* Direct Buyout Control in Inspector */}
-            <div className="pt-3 border-t border-slate-800/80 space-y-2.5">
+            <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
               {selectedRival.acquiredByPlayer ? (
-                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300 font-semibold">
+                <div className="rounded-lg border border-[#24C78A]/35 bg-[#24C78A]/10 px-3.5 py-2.5 text-xs text-[var(--status-positive)] font-semibold">
                   Consolidated into Your Empire (+12% global revenue synergy)
                 </div>
               ) : (
@@ -685,20 +735,20 @@ export function CompetitorsView({
                   return (
                     <>
                       <div className="flex items-center justify-between text-xs">
-                        <span className="text-slate-400">Conglomerate Buyout Valuation</span>
-                        <span className="font-mono-num font-bold text-amber-300">
-                          {formatCurrency(buyoutCost)}
+                        <span className="text-[var(--text-secondary)]">Conglomerate Buyout Valuation</span>
+                        <span className="font-mono-num font-bold text-[var(--accent-gold)]">
+                          <NumberDisplay value={buyoutCost} inspectable />
                         </span>
                       </div>
                       <button
                         type="button"
                         data-testid={`inspector-buyout-${selectedRival.id}`}
                         disabled={!canAfford}
-                        onClick={() => onAcquireRival(selectedRival.id)}
+                        onClick={() => setBuyoutRivalId(selectedRival.id)}
                         className={`w-full min-h-[40px] px-4 py-2 rounded-lg text-xs font-bold transition-colors ${
                           canAfford
-                            ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer'
-                            : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                            ? 'bg-[var(--accent-gold)] hover:bg-[#E1BC6A] text-[#080F20] cursor-pointer'
+                            : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)]/60 border border-[var(--border-subtle)] cursor-not-allowed'
                         }`}
                       >
                         {!worthOk
@@ -719,54 +769,33 @@ export function CompetitorsView({
       {/* SUB-TAB 3: M&A DESK (STRATEGIC TARGETS & RIVAL BUYOUTS) */}
       {subTab === 'ma' && (
         <div className="space-y-6" data-testid="competitors-ma-desk">
-          {/* M&A Synergy Banner */}
-          <section className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <p className="text-xs text-slate-400">Completed M&amp;A Deals</p>
-              <p
-                data-testid="ma-total-deals"
-                className="font-mono-num text-xl font-bold text-white mt-0.5"
-              >
-                {maBonus.totalAcquisitions} Deals
-              </p>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                {maBonus.targetCount} Targets · {maBonus.rivalCount} Conglomerates
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-400">Active M&amp;A Revenue Synergy</p>
-              <p
-                data-testid="ma-revenue-bonus"
-                className="font-mono-num text-xl font-bold text-emerald-400 mt-0.5"
-              >
-                +{maBonus.revenueBonusPct}% Global
-              </p>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                Applies across all operating business units
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-400">Available Liquid Cash</p>
-              <p className="font-mono-num text-xl font-bold text-amber-400 mt-0.5">
-                {formatCurrency(state.cash)}
-              </p>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                M&amp;A assets valued at {formatCurrency(maBonus.estimatedMaAssetValue)}
-              </p>
-            </div>
+          <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <MetricCard
+              label="Completed M&A Deals"
+              testId="ma-total-deals"
+              value={`${maBonus.totalAcquisitions} Deals`}
+              detail={`${maBonus.targetCount} Targets · ${maBonus.rivalCount} Conglomerates`}
+              tone="neutral"
+            />
+            <MetricCard
+              label="Active M&A Revenue Synergy"
+              testId="ma-revenue-bonus"
+              value={`+${maBonus.revenueBonusPct}% Global`}
+              detail="Applies across all operating business units"
+              tone="emerald"
+            />
+            <MetricCard
+              label="Available Liquid Cash"
+              value={<NumberDisplay value={state.cash} inspectable />}
+              detail={`M&A assets valued at ${formatCurrency(maBonus.estimatedMaAssetValue)}`}
+              tone="gold"
+            />
           </section>
 
-          {/* Strategic Corporate Targets */}
-          <section className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 space-y-4">
-            <div>
-              <h2 className="font-display text-lg font-semibold text-white">
-                Strategic Corporate Targets
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Acquire high-synergy mid-market specialists for permanent run-wide revenue multipliers, Corporate XP, and Research Points
-              </p>
-            </div>
-
+          <SectionCard
+            title="Strategic Corporate Targets"
+            description="Acquire high-synergy mid-market specialists for permanent run-wide revenue multipliers, Corporate XP, and Research Points"
+          >
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {STRATEGIC_MA_TARGETS.map((target) => {
                 const acquired = acquiredTargetsSet.has(target.id);
@@ -775,50 +804,50 @@ export function CompetitorsView({
                   <div
                     key={target.id}
                     data-testid={`ma-target-${target.id}`}
-                    className={`rounded-lg border p-4 flex flex-col justify-between gap-3 ${
+                    className={`rounded-xl border p-4 flex flex-col justify-between gap-3 ${
                       acquired
-                        ? 'border-emerald-500/35 bg-emerald-500/5'
-                        : 'border-slate-800 bg-[#0A1222]'
+                        ? 'border-[#24C78A]/35 bg-[#24C78A]/8'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)]'
                     }`}
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <span className="text-[10px] font-semibold uppercase tracking-wider text-blue-400">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-blue)]">
                             {target.sector}
                           </span>
-                          <h3 className="text-sm font-semibold text-white">{target.name}</h3>
+                          <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                            {target.name}
+                          </h3>
                         </div>
-                        <span className="font-mono-num text-xs font-bold text-emerald-400 shrink-0">
-                          +{target.revenueBonusPct}% Rev
-                        </span>
+                        <StatusBadge label={`+${target.revenueBonusPct}% Rev`} tone="positive" />
                       </div>
-                      <p className="text-xs text-slate-400 leading-relaxed">
+                      <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                         {target.description}
                       </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/70">
-                      <div className="text-[11px] font-mono-num text-slate-300 space-x-2">
-                        <span className="text-amber-300 font-semibold">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+                      <div className="text-[11px] font-mono-num text-[var(--text-secondary)] space-x-2">
+                        <span className="text-[var(--accent-gold)] font-semibold">
                           {formatCurrency(target.valuation)}
                         </span>
-                        <span className="text-slate-600">·</span>
+                        <span>·</span>
                         <span>+{target.xpReward} XP</span>
-                        <span className="text-slate-600">·</span>
-                        <span className="text-blue-400">+{target.rpReward} RP</span>
+                        <span>·</span>
+                        <span className="text-[var(--accent-blue)]">+{target.rpReward} RP</span>
                       </div>
                       <button
                         type="button"
                         data-testid={`acquire-target-${target.id}`}
                         disabled={!canAfford}
                         onClick={() => onAcquireTarget(target.id)}
-                        className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                        className={`min-h-[34px] px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
                           acquired
-                            ? 'bg-emerald-500/15 text-emerald-400 cursor-default'
+                            ? 'bg-[#24C78A]/15 text-[var(--status-positive)] cursor-default'
                             : canAfford
-                              ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
-                              : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                              ? 'bg-[var(--accent-emerald)] hover:bg-[#2FD8A6] text-[#080F20] cursor-pointer'
+                              : 'bg-[var(--surface-card)] text-[var(--text-secondary)]/60 border border-[var(--border-subtle)] cursor-not-allowed'
                         }`}
                       >
                         {acquired ? 'Acquired' : 'Acquire Target'}
@@ -828,19 +857,12 @@ export function CompetitorsView({
                 );
               })}
             </div>
-          </section>
+          </SectionCard>
 
-          {/* AI Rival Conglomerate Buyouts */}
-          <section className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 space-y-4">
-            <div>
-              <h2 className="font-display text-lg font-semibold text-white">
-                AI Rival Conglomerate Buyouts
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Surpass a rival&apos;s Net Worth and fund their buyout price to absorb their market share and gain +12% global revenue synergy
-              </p>
-            </div>
-
+          <SectionCard
+            title="AI Rival Conglomerate Buyouts"
+            description="Surpass a rival's Net Worth and fund their buyout price to absorb their market share and gain +12% global revenue synergy"
+          >
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
               {state.competitors.rivals.map((rival) => {
                 const profile = getCompetitorProfileById(rival.id) ?? COMPETITOR_PROFILES[0];
@@ -855,35 +877,35 @@ export function CompetitorsView({
                   <div
                     key={rival.id}
                     data-testid={`ma-rival-${rival.id}`}
-                    className={`rounded-lg border p-4 flex flex-col justify-between gap-3 ${
+                    className={`rounded-xl border p-4 flex flex-col justify-between gap-3 ${
                       acquired
-                        ? 'border-emerald-500/35 bg-emerald-500/5'
-                        : 'border-slate-800 bg-[#0A1222]'
+                        ? 'border-[#24C78A]/35 bg-[#24C78A]/8'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)]'
                     }`}
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <h3 className="font-display text-sm font-bold text-white truncate">
+                          <h3 className="font-display text-sm font-bold text-[var(--text-primary)] truncate">
                             {profile.name}
                           </h3>
-                          <p className="text-[11px] text-slate-400 truncate">
+                          <p className="text-[11px] text-[var(--text-secondary)] truncate">
                             {profile.archetype}
                           </p>
                         </div>
-                        <span className="font-mono-num text-xs font-bold text-amber-400 shrink-0">
+                        <span className="font-mono-num text-xs font-bold text-[var(--accent-gold)] shrink-0">
                           {acquired ? 'ACQ' : `#${rankEntry?.rank ?? '-'}`}
                         </span>
                       </div>
 
                       <div className="grid grid-cols-2 gap-2 pt-2 text-xs font-mono-num">
                         <div>
-                          <span className="text-slate-500 font-sans">Rival Worth</span>
-                          <div className="text-slate-200">{formatCurrency(rivalWorth)}</div>
+                          <span className="text-[var(--text-secondary)] font-sans">Rival Worth</span>
+                          <div className="text-[var(--text-primary)]">{formatCurrency(rivalWorth)}</div>
                         </div>
                         <div>
-                          <span className="text-slate-500 font-sans">Buyout Price</span>
-                          <div className="text-amber-300 font-semibold">
+                          <span className="text-[var(--text-secondary)] font-sans">Buyout Price</span>
+                          <div className="text-[var(--accent-gold)] font-semibold">
                             {acquired ? '—' : formatCurrency(buyoutCost)}
                           </div>
                         </div>
@@ -894,13 +916,13 @@ export function CompetitorsView({
                       type="button"
                       data-testid={`acquire-rival-${rival.id}`}
                       disabled={!canBuy}
-                      onClick={() => onAcquireRival(rival.id)}
+                      onClick={() => setBuyoutRivalId(rival.id)}
                       className={`w-full min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
                         acquired
-                          ? 'bg-emerald-500/15 text-emerald-400 cursor-default'
+                          ? 'bg-[#24C78A]/15 text-[var(--status-positive)] cursor-default'
                           : canBuy
-                            ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer'
-                            : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                            ? 'bg-[var(--accent-gold)] hover:bg-[#E1BC6A] text-[#080F20] cursor-pointer'
+                            : 'bg-[var(--surface-card)] text-[var(--text-secondary)]/60 border border-[var(--border-subtle)] cursor-not-allowed'
                       }`}
                     >
                       {acquired
@@ -915,25 +937,17 @@ export function CompetitorsView({
                 );
               })}
             </div>
-          </section>
+          </SectionCard>
         </div>
       )}
 
-      {/* SUB-TAB 3: ACTIVITY FEED */}
+      {/* SUB-TAB 4: ACTIVITY FEED */}
       {subTab === 'activity' && (
-        <section className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="font-display text-base font-semibold text-white flex items-center gap-2">
-                <Activity className="w-4 h-4 text-blue-400" aria-hidden="true" />
-                <span>Rival Strategic Activity Log</span>
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Live chronological feed of competitor expansions, hires, research, pricing, global entries, and M&A buyouts
-              </p>
-            </div>
-
-            <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0">
+        <SectionCard
+          title="Rival Strategic Activity Log"
+          description={`Live chronological feed of competitor expansions, hires, research, pricing, global entries, and M&A buyouts`}
+          action={
+            <div className="flex items-center gap-1 overflow-x-auto max-w-full">
               {(
                 [
                   { id: 'all', label: 'All' },
@@ -949,52 +963,142 @@ export function CompetitorsView({
                   key={f.id}
                   type="button"
                   onClick={() => setActivityFilter(f.id)}
-                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     activityFilter === f.id
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-[#0A1222] text-slate-400 hover:text-slate-200 border border-slate-800'
+                      ? 'bg-[var(--accent-blue)] text-[#080F20] font-bold'
+                      : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)]'
                   }`}
                 >
                   {f.label}
                 </button>
               ))}
             </div>
-          </div>
-
+          }
+        >
           {filteredActivities.length === 0 ? (
-            <div className="py-10 text-center space-y-1">
-              <p className="text-sm text-slate-300 font-medium">
-                No matching strategic actions recorded yet.
-              </p>
-              <p className="text-xs text-slate-400">
-                Competitors act automatically every {currentDiff.decisionIntervalSeconds}s according to their cash reserves and market cycle.
-              </p>
-            </div>
+            <EmptyState
+              icon={<Activity className="w-5 h-5" />}
+              title="No matching strategic actions recorded yet"
+              description={`Competitors act automatically every ${currentDiff.decisionIntervalSeconds}s according to their cash reserves and market cycle.`}
+            />
           ) : (
-            <div className="divide-y divide-slate-800/70">
+            <div className="divide-y divide-[var(--border-subtle)]">
               {filteredActivities.map((entry) => (
                 <div
                   key={entry.id}
                   className="py-3 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                 >
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="font-semibold text-white">{entry.competitorName}</span>
-                      <span className="text-slate-600" aria-hidden="true">·</span>
-                      <span className="text-blue-400 font-medium">
-                        {ACTION_LABELS[entry.actionType]}
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-semibold text-[var(--text-primary)]">
+                        {entry.competitorName}
                       </span>
+                      <StatusBadge
+                        label={ACTION_LABELS[entry.actionType]}
+                        tone={ACTION_TONES[entry.actionType]}
+                      />
                     </div>
-                    <p className="text-xs text-slate-300">{entry.summary}</p>
+                    <p className="text-xs text-[var(--text-secondary)]">{entry.summary}</p>
                   </div>
-                  <span className="font-mono-num text-[11px] text-slate-500 whitespace-nowrap shrink-0">
+                  <span className="font-mono-num text-[11px] text-[var(--text-secondary)] whitespace-nowrap shrink-0">
                     {new Date(entry.timestamp).toLocaleTimeString()}
                   </span>
                 </div>
               ))}
             </div>
           )}
-        </section>
+        </SectionCard>
+      )}
+
+      {/* Confirm Restart Rivals */}
+      {confirmRestartRivals && (
+        <ConfirmDialog
+          title="Restart AI Competitors?"
+          titleId="restart-rivals-dialog-title"
+          subtitle={`Resets all 6 rival conglomerates under ${currentDiff.name} rules`}
+          testId="confirm-restart-rivals-dialog"
+          onClose={() => setConfirmRestartRivals(false)}
+          accentBorderClass="border-[#EAB45B]/45"
+          icon={
+            <div className="w-11 h-11 rounded-xl bg-[#EAB45B]/14 border border-[#EAB45B]/35 flex items-center justify-center text-[var(--accent-gold)]">
+              <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+            </div>
+          }
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setConfirmRestartRivals(false)}
+                className="min-h-[42px] px-4 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--bg-secondary)] text-[var(--text-primary)] text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-reset-rivals-btn"
+                onClick={() => {
+                  onSelectDifficulty(currentDiff.id, true);
+                  setConfirmRestartRivals(false);
+                }}
+                className="min-h-[42px] px-4 py-2 rounded-lg bg-[var(--accent-gold)] hover:bg-[#E1BC6A] text-[#080F20] text-xs font-bold cursor-pointer"
+              >
+                Restart Rivals
+              </button>
+            </>
+          }
+        >
+          <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+            All rival cash, units, staff, R&amp;D levels, and conglomerate buyouts will reset to starting seed capital. Your own businesses and cash are untouched.
+          </p>
+        </ConfirmDialog>
+      )}
+
+      {/* Confirm Rival Conglomerate Buyout */}
+      {buyoutTargetRival && buyoutTargetProfile && (
+        <ConfirmDialog
+          title={`Acquire ${buyoutTargetProfile.name}?`}
+          titleId="acquire-rival-dialog-title"
+          subtitle={`${buyoutTargetProfile.archetype} · +12% Permanent Global Revenue Synergy`}
+          testId="confirm-buyout-rival-dialog"
+          onClose={() => setBuyoutRivalId(null)}
+          accentBorderClass="border-[#D6AD55]/45"
+          icon={
+            <div className="w-11 h-11 rounded-xl bg-[#D6AD55]/14 border border-[#D6AD55]/35 flex items-center justify-center text-[var(--accent-gold)]">
+              <Briefcase className="w-5 h-5" aria-hidden="true" />
+            </div>
+          }
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setBuyoutRivalId(null)}
+                className="min-h-[42px] px-4 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--bg-secondary)] text-[var(--text-primary)] text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-buyout-rival-btn"
+                onClick={() => {
+                  onAcquireRival(buyoutTargetRival.id);
+                  setBuyoutRivalId(null);
+                }}
+                className="min-h-[42px] px-4 py-2 rounded-lg bg-[var(--accent-gold)] hover:bg-[#E1BC6A] text-[#080F20] text-xs font-bold cursor-pointer"
+              >
+                Confirm Buyout · {formatCurrency(buyoutTargetCost)}
+              </button>
+            </>
+          }
+        >
+          <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+            Launching this conglomerate buyout deducts{' '}
+            <strong className="font-mono-num text-[var(--accent-gold)]">
+              {formatCurrency(buyoutTargetCost)}
+            </strong>{' '}
+            from liquid cash, absorbs {buyoutTargetProfile.name}&apos;s market position, and permanently adds{' '}
+            <strong className="text-[var(--accent-emerald)]">+12% global revenue</strong> for the rest of this run.
+          </p>
+        </ConfirmDialog>
       )}
     </div>
   );

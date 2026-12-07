@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUpRight,
   Building2,
   CheckCircle2,
+  Coins,
   Globe,
   Lock,
+  MapPin,
   Plus,
   Trash2,
   TrendingUp,
@@ -29,14 +32,24 @@ import {
   formatRate,
   getBusinessFinancialReport,
 } from '../game/formulas';
-import type { GameState, WorldRegion } from '../types/game';
+import type { GameState, MarketBranchRecord, WorldRegion } from '../types/game';
 import globalBannerImg from '../assets/images/global_trade_network_1796554197907.jpg';
+import {
+  ConfirmDialog,
+  EmptyState,
+  HoldToBuyButton,
+  MetricCard,
+  NumberDisplay,
+  SectionCard,
+  StatusBadge,
+} from './ui';
+import type { StatusTone } from './ui';
 
 interface GlobalMarketsViewProps {
   state: GameState;
   onUnlockMarket: (marketId: string) => void;
   onOpenBranch: (marketId: string, businessId: string) => void;
-  onUpgradeBranch: (branchId: string) => void;
+  onUpgradeBranch: (branchId: string) => boolean | void;
   onCloseBranch: (branchId: string) => void;
 }
 
@@ -48,6 +61,12 @@ const SUB_TABS: readonly { id: GlobalSubTab; label: string; shortLabel: string }
   { id: 'branches', label: 'Active Branches', shortLabel: 'Branches' },
   { id: 'performance', label: 'Regional Performance', shortLabel: 'Performance' },
 ];
+
+function getConditionTone(label: string | undefined): StatusTone {
+  if (label === 'Booming' || label === 'Growing') return 'positive';
+  if (label === 'Cooling') return 'negative';
+  return 'warning';
+}
 
 export function GlobalMarketsView({
   state,
@@ -62,6 +81,7 @@ export function GlobalMarketsView({
   const [statusFilter, setStatusFilter] = useState<MarketStatusFilter>('all');
   const [selectedBusinessId, setSelectedBusinessId] = useState<string>('');
   const [bannerImgError, setBannerImgError] = useState(false);
+  const [branchToClose, setBranchToClose] = useState<MarketBranchRecord | null>(null);
 
   const summary = calculateGlobalExpansionSummary(state);
   const ownedBusinesses = useMemo(
@@ -100,6 +120,7 @@ export function GlobalMarketsView({
         researchMods.expansionCostDiscount
       )
     : 0;
+
   const estimatedLaunchNetPerSec = useMemo(() => {
     if (!launchBizDef) return 0;
     const report = getBusinessFinancialReport(launchBizDef, state);
@@ -146,25 +167,33 @@ export function GlobalMarketsView({
     });
   }, [regionFilter, statusFilter, state]);
 
+  const closeTargetMarket = branchToClose ? getMarketById(branchToClose.marketId) : undefined;
+  const closeTargetBiz = branchToClose
+    ? ALL_BUSINESSES.find((b) => b.id === branchToClose.businessId)
+    : undefined;
+  const closeTargetReport = branchToClose
+    ? calculateBranchFinancialReport(branchToClose, state)
+    : null;
+
   return (
     <div className="space-y-6 animate-view-enter">
       {/* Header Banner & Sub-navigation */}
-      <section className="relative overflow-hidden rounded-xl border border-slate-800/80 bg-[#0D1628]">
+      <section className="relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
           <div className="relative z-10 lg:col-span-8 p-5 sm:p-6 flex flex-col justify-between gap-4">
             <div>
-              <h1 className="font-display text-2xl font-bold text-white">
-                Global Expansion & Markets
+              <h1 className="font-display text-2xl sm:text-[1.75rem] font-bold tracking-tight text-[var(--text-primary)]">
+                Global Expansion &amp; Markets
               </h1>
-              <p className="text-sm text-slate-300 mt-1 max-w-2xl">
-                Enter 20 international country markets, open regional branches, and track demand, costs, and tax rates
+              <p className="text-sm text-[var(--text-secondary)] mt-1 max-w-2xl leading-relaxed">
+                Enter 20 international country markets, open regional branches, and track demand, costs, and tax rates.
               </p>
             </div>
 
             <div
               role="tablist"
               aria-label="Global expansion sections"
-              className="grid grid-cols-3 sm:flex items-center gap-1 p-1 rounded-xl bg-[#0A1222]/90 border border-slate-800/80 w-full sm:w-auto self-start"
+              className="grid grid-cols-3 sm:flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-subtle)] w-full sm:w-auto self-start"
             >
               {SUB_TABS.map((t) => {
                 const active = subTab === t.id;
@@ -178,8 +207,8 @@ export function GlobalMarketsView({
                     onClick={() => setSubTab(t.id)}
                     className={`px-2 sm:px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap text-center ${
                       active
-                        ? 'bg-blue-600 text-white'
-                        : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                        ? 'bg-[var(--accent-blue)] text-[#080F20] font-bold'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]'
                     }`}
                   >
                     <span className="sm:hidden">{t.shortLabel}</span>
@@ -190,7 +219,7 @@ export function GlobalMarketsView({
             </div>
           </div>
 
-          <div className="relative lg:col-span-4 h-24 lg:h-auto lg:min-h-full overflow-hidden bg-slate-950">
+          <div className="relative lg:col-span-4 h-24 lg:h-auto lg:min-h-full overflow-hidden bg-[var(--bg-primary)]">
             {!bannerImgError ? (
               <img
                 src={globalBannerImg}
@@ -202,46 +231,42 @@ export function GlobalMarketsView({
             ) : (
               <div className="w-full h-full bg-gradient-to-br from-[#10203E] via-[#0B1528] to-[#1A2948]" />
             )}
-            <div className="absolute inset-0 bg-gradient-to-r from-[#0D1628] via-[#0D1628]/45 to-transparent hidden lg:block" />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#0D1628] via-transparent to-transparent lg:hidden" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[var(--surface-card)] via-[#111F33]/55 to-transparent hidden lg:block" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[var(--surface-card)] via-transparent to-transparent lg:hidden" />
           </div>
         </div>
       </section>
 
       {/* KPI Strip */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-4">
-          <p className="text-xs text-slate-400">Markets Entered</p>
-          <p data-testid="global-markets-count" className="font-mono-num text-xl font-bold text-white mt-1">
-            {summary.unlockedMarketsCount} / {COUNTRY_MARKETS.length}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-4">
-          <p className="text-xs text-slate-400">Active Branches</p>
-          <p data-testid="global-branches-count" className="font-mono-num text-xl font-bold text-blue-400 mt-1">
-            {summary.totalBranchesCount}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-4">
-          <p className="text-xs text-slate-400">Global Revenue / sec</p>
-          <p data-testid="global-revenue-rate" className="font-mono-num text-xl font-bold text-white mt-1">
-            +{formatRate(summary.branchGrossRevenuePerSec)}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-4">
-          <p className="text-xs text-slate-400">Global Net Profit / sec</p>
-          <p
-            data-testid="global-net-rate"
-            className={`font-mono-num text-xl font-bold mt-1 ${
-              summary.branchNetProfitPerSec >= 0 ? 'text-emerald-400' : 'text-rose-400'
-            }`}
-          >
-            {formatRate(summary.branchNetProfitPerSec)}
-          </p>
-        </div>
+      <section aria-label="Global expansion summary" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <MetricCard
+          label="Markets Entered"
+          testId="global-markets-count"
+          value={`${summary.unlockedMarketsCount} / ${COUNTRY_MARKETS.length}`}
+          tone="neutral"
+          icon={<Globe className="w-4 h-4" />}
+        />
+        <MetricCard
+          label="Active Branches"
+          testId="global-branches-count"
+          value={summary.totalBranchesCount.toLocaleString('en-US')}
+          tone="blue"
+          icon={<Building2 className="w-4 h-4" />}
+        />
+        <MetricCard
+          label="Global Revenue"
+          testId="global-revenue-rate"
+          value={<NumberDisplay value={summary.branchGrossRevenuePerSec} kind="rate" inspectable />}
+          tone="neutral"
+          icon={<Coins className="w-4 h-4" />}
+        />
+        <MetricCard
+          label="Global Net Profit"
+          testId="global-net-rate"
+          value={<NumberDisplay value={summary.branchNetProfitPerSec} kind="rate" inspectable />}
+          tone={summary.branchNetProfitPerSec >= 0 ? 'positive' : 'negative'}
+          icon={<TrendingUp className="w-4 h-4" />}
+        />
       </section>
 
       {/* WORLD MARKETS TAB */}
@@ -249,39 +274,37 @@ export function GlobalMarketsView({
         <div className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Interactive World Map */}
-            <section className="lg:col-span-7 rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-display text-base font-semibold text-white flex items-center gap-2">
-                  <Globe className="w-4 h-4 text-blue-400" aria-hidden="true" />
-                  <span>International Market Map</span>
-                </h2>
-                <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
+            <SectionCard
+              className="lg:col-span-7"
+              contentClassName="space-y-4"
+              title="International Market Map"
+              action={
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--text-secondary)]">
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" aria-hidden="true" />
-                    Active Branches
+                    <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-emerald)]" aria-hidden="true" />
+                    Branches
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-blue-400" aria-hidden="true" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-blue)]" aria-hidden="true" />
                     Entered
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-amber-400" aria-hidden="true" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-gold)]" aria-hidden="true" />
                     Ready
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-slate-500" aria-hidden="true" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-[var(--border-subtle)]" aria-hidden="true" />
                     Locked
                   </span>
                 </div>
-              </div>
-
-              <div className="relative w-full aspect-[1000/480] rounded-lg bg-[#070D19] overflow-hidden">
+              }
+            >
+              <div className="relative w-full aspect-[1000/480] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)] overflow-hidden">
                 <svg
                   viewBox="0 0 1000 480"
                   className="w-full h-full block select-none"
                   aria-hidden="true"
                 >
-                  {/* Subtle coordinate grid */}
                   {[120, 240, 360].map((y) => (
                     <line
                       key={y}
@@ -289,7 +312,7 @@ export function GlobalMarketsView({
                       y1={y}
                       x2={1000}
                       y2={y}
-                      stroke="rgba(148,163,184,0.08)"
+                      stroke="rgba(154,170,192,0.08)"
                       strokeWidth="1"
                     />
                   ))}
@@ -300,56 +323,49 @@ export function GlobalMarketsView({
                       y1={0}
                       x2={x}
                       y2={480}
-                      stroke="rgba(148,163,184,0.08)"
+                      stroke="rgba(154,170,192,0.08)"
                       strokeWidth="1"
                     />
                   ))}
                   {/* Stylized continent silhouettes */}
-                  {/* North & Central America */}
                   <path
                     d="M 110 75 L 285 68 L 300 120 L 258 168 L 222 214 L 234 248 L 196 244 L 160 198 L 122 145 Z"
                     fill="#162542"
-                    stroke="#243B63"
+                    stroke="#26374D"
                     strokeWidth="1.2"
                   />
-                  {/* South America */}
                   <path
                     d="M 244 258 L 315 262 L 368 312 L 330 385 L 288 428 L 266 365 L 250 305 Z"
                     fill="#162542"
-                    stroke="#243B63"
+                    stroke="#26374D"
                     strokeWidth="1.2"
                   />
-                  {/* Europe */}
                   <path
                     d="M 412 68 L 598 68 L 606 176 L 566 188 L 418 188 L 406 128 Z"
                     fill="#162542"
-                    stroke="#243B63"
+                    stroke="#26374D"
                     strokeWidth="1.2"
                   />
-                  {/* Africa & Middle East */}
                   <path
                     d="M 448 202 L 575 200 L 664 216 L 656 266 L 586 292 L 568 388 L 520 394 L 490 318 L 444 268 Z"
                     fill="#162542"
-                    stroke="#243B63"
+                    stroke="#26374D"
                     strokeWidth="1.2"
                   />
-                  {/* Asia */}
                   <path
                     d="M 612 76 L 906 86 L 922 172 L 866 232 L 802 296 L 732 282 L 686 246 L 632 192 L 610 144 Z"
                     fill="#162542"
-                    stroke="#243B63"
+                    stroke="#26374D"
                     strokeWidth="1.2"
                   />
-                  {/* Australia */}
                   <path
                     d="M 776 322 L 882 320 L 898 388 L 832 410 L 768 378 Z"
                     fill="#162542"
-                    stroke="#243B63"
+                    stroke="#26374D"
                     strokeWidth="1.2"
                   />
                 </svg>
 
-                {/* Accessible Map Marker Buttons */}
                 {COUNTRY_MARKETS.map((m) => {
                   const isUnlocked = Boolean(state.global.markets[m.id]?.unlocked);
                   const branchCount = summary.byMarket[m.id]?.branchCount ?? 0;
@@ -358,12 +374,12 @@ export function GlobalMarketsView({
 
                   const toneClass =
                     branchCount > 0
-                      ? 'bg-emerald-400 text-slate-950'
+                      ? 'bg-[var(--accent-emerald)] text-[#080F20]'
                       : isUnlocked
-                        ? 'bg-blue-400 text-slate-950'
+                        ? 'bg-[var(--accent-blue)] text-[#080F20]'
                         : req.met
-                          ? 'bg-amber-400 text-slate-950'
-                          : 'bg-slate-600 text-slate-100';
+                          ? 'bg-[var(--accent-gold)] text-[#080F20]'
+                          : 'bg-[var(--surface-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)]';
 
                   return (
                     <button
@@ -371,13 +387,15 @@ export function GlobalMarketsView({
                       type="button"
                       data-testid={`map-marker-${m.id}`}
                       aria-label={`Select ${m.name} (${m.code}) market`}
+                      aria-pressed={isSelected}
+                      title={`${m.name} (${m.code})`}
                       onClick={() => setSelectedMarketId(m.id)}
                       style={{
                         left: `${(m.mapX / 1000) * 100}%`,
                         top: `${(m.mapY / 480) * 100}%`,
                       }}
-                      className={`absolute -translate-x-1/2 -translate-y-1/2 px-1 py-0.5 sm:px-1.5 rounded text-[8.5px] sm:text-[10px] leading-none font-mono-num font-bold transition-transform cursor-pointer focus:outline-none focus:ring-2 focus:ring-white ${toneClass} ${
-                        isSelected ? 'ring-2 ring-white scale-115 z-10' : 'hover:scale-110'
+                      className={`absolute -translate-x-1/2 -translate-y-1/2 px-1 py-0.5 sm:px-1.5 rounded text-[8.5px] sm:text-[10px] leading-none font-mono-num font-bold transition-transform cursor-pointer ${toneClass} ${
+                        isSelected ? 'ring-2 ring-white scale-115 z-20 shadow-lg' : 'hover:scale-110 z-10'
                       }`}
                     >
                       {m.code}
@@ -386,110 +404,109 @@ export function GlobalMarketsView({
                 })}
               </div>
 
-              <p className="text-xs text-slate-400 leading-relaxed">
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                 Select any market node or country card below to inspect local demand, cost structure, tax rules, and launch branches. Conditions update every 15s.
               </p>
-            </section>
+            </SectionCard>
 
             {/* Selected Market Inspector */}
-            <section
-              data-testid="market-inspector"
-              className="lg:col-span-5 rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 sm:p-6 space-y-4"
+            <SectionCard
+              testId="market-inspector"
+              className="lg:col-span-5"
+              contentClassName="space-y-4"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="text-xs font-mono-num text-blue-400 font-semibold">
-                    {selectedMarket.code} · {selectedMarket.region}
+                  <p className="text-xs font-mono-num text-[var(--accent-blue)] font-semibold flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {selectedMarket.code} · {selectedMarket.region}
+                    </span>
                   </p>
-                  <h2 className="font-display text-xl font-bold text-white mt-0.5">
+                  <h2 className="font-display text-xl font-bold text-[var(--text-primary)] mt-0.5">
                     {selectedMarket.name}
                   </h2>
                 </div>
-                <span
-                  data-testid="inspector-condition"
-                  className={`font-mono-num text-xs font-semibold ${
-                    selectedMarketState?.conditionLabel === 'Booming' ||
-                    selectedMarketState?.conditionLabel === 'Growing'
-                      ? 'text-emerald-400'
-                      : selectedMarketState?.conditionLabel === 'Cooling'
-                        ? 'text-rose-400'
-                        : 'text-amber-400'
-                  }`}
-                >
-                  {selectedMarketState?.conditionLabel ?? 'Steady'} (
-                  {((selectedMarketState?.demandShift ?? 1) * 100).toFixed(0)}%)
-                </span>
+                <StatusBadge
+                  testId="inspector-condition"
+                  tone={getConditionTone(selectedMarketState?.conditionLabel)}
+                  label={`${selectedMarketState?.conditionLabel ?? 'Steady'} (${((selectedMarketState?.demandShift ?? 1) * 100).toFixed(0)}%)`}
+                />
               </div>
 
-              <p className="text-xs text-slate-300 leading-relaxed">{selectedMarket.summary}</p>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                {selectedMarket.summary}
+              </p>
 
               {/* Market Modifiers Grid */}
               <div className="grid grid-cols-2 gap-2.5 text-xs">
-                <div className="rounded-lg bg-slate-900/75 p-3">
-                  <p className="text-slate-400">Base Demand</p>
-                  <p className="font-mono-num text-sm font-bold text-emerald-400 mt-0.5">
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3">
+                  <p className="text-[var(--text-secondary)]">Base Demand</p>
+                  <p className="font-mono-num text-sm font-bold text-[var(--accent-emerald)] mt-0.5">
                     {selectedMarket.baseDemandMultiplier.toFixed(2)}x
                   </p>
                 </div>
-                <div className="rounded-lg bg-slate-900/75 p-3">
-                  <p className="text-slate-400">Operating Cost</p>
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3">
+                  <p className="text-[var(--text-secondary)]">Operating Cost</p>
                   <p
                     className={`font-mono-num text-sm font-bold mt-0.5 ${
                       selectedMarket.operatingCostMultiplier <= 0.9
-                        ? 'text-emerald-400'
+                        ? 'text-[var(--status-positive)]'
                         : selectedMarket.operatingCostMultiplier > 1.05
-                          ? 'text-rose-400'
-                          : 'text-slate-100'
+                          ? 'text-[var(--status-negative)]'
+                          : 'text-[var(--text-primary)]'
                     }`}
                   >
                     {selectedMarket.operatingCostMultiplier.toFixed(2)}x
                   </p>
                 </div>
-                <div className="rounded-lg bg-slate-900/75 p-3">
-                  <p className="text-slate-400">Corporate Tax Factor</p>
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3">
+                  <p className="text-[var(--text-secondary)]">Corporate Tax Factor</p>
                   <p
                     className={`font-mono-num text-sm font-bold mt-0.5 ${
                       selectedMarket.taxMultiplier < 0.9
-                        ? 'text-blue-400'
+                        ? 'text-[var(--accent-blue)]'
                         : selectedMarket.taxMultiplier > 1.02
-                          ? 'text-amber-400'
-                          : 'text-slate-100'
+                          ? 'text-[var(--accent-gold)]'
+                          : 'text-[var(--text-primary)]'
                     }`}
                   >
                     {selectedMarket.taxMultiplier.toFixed(2)}x
                   </p>
                 </div>
-                <div className="rounded-lg bg-slate-900/75 p-3">
-                  <p className="text-slate-400">Growth Potential</p>
-                  <p className="font-mono-num text-sm font-bold text-amber-400 mt-0.5">
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3">
+                  <p className="text-[var(--text-secondary)]">Growth Potential</p>
+                  <p className="font-mono-num text-sm font-bold text-[var(--accent-gold)] mt-0.5">
                     +{(selectedMarket.growthPotential * 100).toFixed(0)}% / cycle
                   </p>
                 </div>
               </div>
 
               {!selectedMarketState?.unlocked ? (
-                <div className="pt-3 border-t border-slate-800/80 space-y-3">
+                <div className="pt-3 border-t border-[var(--border-subtle)] space-y-3">
                   <div className="space-y-1 text-xs">
-                    <p className="font-semibold text-slate-200 flex items-center gap-1.5">
-                      <Lock className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                    <p className="font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-[var(--accent-gold)]" aria-hidden="true" />
                       <span>Market Entry Requirements</span>
                     </p>
-                    <p className="text-slate-400 font-mono-num">
+                    <p className="text-[var(--text-secondary)] font-mono-num">
                       Min Lifetime Earnings: {formatCurrency(selectedMarket.unlockRequirement.minLifetimeEarnings)}
                     </p>
                     {selectedMarket.unlockRequirement.minTotalBranches && (
-                      <p className="text-slate-400 font-mono-num">
+                      <p className="text-[var(--text-secondary)] font-mono-num">
                         Min Active Branches: {selectedMarket.unlockRequirement.minTotalBranches}
                       </p>
                     )}
                     {selectedMarket.unlockRequirement.requiredMarketId && (
-                      <p className="text-slate-400">
+                      <p className="text-[var(--text-secondary)]">
                         Prerequisite Market:{' '}
                         {getMarketById(selectedMarket.unlockRequirement.requiredMarketId)?.name}
                       </p>
                     )}
                     {!selectedReq.met && selectedReq.reason && (
-                      <p className="text-rose-400 font-medium pt-0.5">{selectedReq.reason}</p>
+                      <p className="text-[var(--status-negative)] font-medium pt-0.5">
+                        {selectedReq.reason}
+                      </p>
                     )}
                   </div>
 
@@ -498,39 +515,38 @@ export function GlobalMarketsView({
                     data-testid={`unlock-market-${selectedMarket.id}`}
                     disabled={!selectedReq.met || state.cash + 1e-6 < selectedMarketLicenseCost}
                     onClick={() => onUnlockMarket(selectedMarket.id)}
-                    className="w-full py-2.5 px-4 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-bold font-mono-num transition-colors cursor-pointer disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
+                    className="w-full min-h-[42px] py-2.5 px-4 rounded-lg bg-[var(--accent-gold)] hover:bg-[#E1BC6A] disabled:bg-[var(--bg-secondary)] disabled:text-[var(--text-secondary)]/60 disabled:border disabled:border-[var(--border-subtle)] text-[#080F20] text-xs font-bold font-mono-num transition-colors cursor-pointer disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
                   >
                     <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
                     <span>Enter Market · {formatCurrency(selectedMarketLicenseCost)}</span>
                   </button>
                 </div>
               ) : (
-                <div className="pt-3 border-t border-slate-800/80 space-y-4">
+                <div className="pt-3 border-t border-[var(--border-subtle)] space-y-4">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-emerald-400 font-semibold flex items-center gap-1.5">
+                    <span className="text-[var(--accent-emerald)] font-semibold flex items-center gap-1.5">
                       <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                       <span>Market Licensed</span>
                     </span>
-                    <span className="font-mono-num text-slate-300">
+                    <span className="font-mono-num text-[var(--text-primary)]">
                       Net: {formatRate(selectedMarketSummary?.netProfitPerSec ?? 0)}
                     </span>
                   </div>
 
-                  {/* Launch Branch Control */}
                   <div className="space-y-2.5">
                     <label
                       htmlFor="launch-branch-business"
-                      className="block text-xs font-semibold text-slate-200"
+                      className="block text-xs font-semibold text-[var(--text-primary)]"
                     >
                       Open New Branch in {selectedMarket.name}
                     </label>
 
                     {ownedBusinesses.length === 0 ? (
-                      <p className="text-xs text-slate-400">
+                      <p className="text-xs text-[var(--text-secondary)]">
                         Purchase at least one business in the Businesses tab before launching international branches.
                       </p>
                     ) : eligibleBusinessesForMarket.length === 0 ? (
-                      <p className="text-xs text-emerald-400">
+                      <p className="text-xs text-[var(--accent-emerald)]">
                         All currently owned businesses already operate branches in {selectedMarket.name}.
                       </p>
                     ) : (
@@ -540,7 +556,7 @@ export function GlobalMarketsView({
                           data-testid="launch-branch-select"
                           value={effectiveLaunchBizId}
                           onChange={(e) => setSelectedBusinessId(e.target.value)}
-                          className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 focus:border-blue-500 focus:outline-none"
+                          className="w-full min-h-[40px] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent-blue)] focus:outline-none"
                         >
                           {eligibleBusinessesForMarket.map((biz) => (
                             <option key={biz.id} value={biz.id}>
@@ -549,11 +565,13 @@ export function GlobalMarketsView({
                           ))}
                         </select>
 
-                        <div className="flex items-center justify-between text-xs text-slate-400 font-mono-num">
+                        <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] font-mono-num">
                           <span>Est. Regional Profit</span>
                           <span
                             className={
-                              estimatedLaunchNetPerSec >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                              estimatedLaunchNetPerSec >= 0
+                                ? 'text-[var(--status-positive)]'
+                                : 'text-[var(--status-negative)]'
                             }
                           >
                             {formatRate(estimatedLaunchNetPerSec)}
@@ -563,14 +581,12 @@ export function GlobalMarketsView({
                         <button
                           type="button"
                           data-testid="open-branch-btn"
-                          disabled={
-                            !effectiveLaunchBizId || state.cash + 1e-6 < launchBranchCost
-                          }
+                          disabled={!effectiveLaunchBizId || state.cash + 1e-6 < launchBranchCost}
                           onClick={() =>
                             effectiveLaunchBizId &&
                             onOpenBranch(selectedMarket.id, effectiveLaunchBizId)
                           }
-                          className="w-full py-2.5 px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-bold font-mono-num transition-colors cursor-pointer disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
+                          className="w-full min-h-[42px] py-2.5 px-4 rounded-lg bg-[var(--accent-emerald)] hover:bg-[#2FD8A6] disabled:bg-[var(--bg-secondary)] disabled:text-[var(--text-secondary)]/60 disabled:border disabled:border-[var(--border-subtle)] text-[#080F20] text-xs font-bold font-mono-num transition-colors cursor-pointer disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
                         >
                           <Plus className="w-4 h-4" aria-hidden="true" />
                           <span>Open Branch · {formatCurrency(launchBranchCost)}</span>
@@ -579,10 +595,9 @@ export function GlobalMarketsView({
                     )}
                   </div>
 
-                  {/* Active Branches inside Selected Market */}
                   {selectedMarketBranches.length > 0 && (
-                    <div className="pt-3 border-t border-slate-800/80 space-y-2">
-                      <p className="text-xs font-semibold text-slate-200">
+                    <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
+                      <p className="text-xs font-semibold text-[var(--text-primary)]">
                         Branches in {selectedMarket.name} ({selectedMarketBranches.length})
                       </p>
                       <div className="space-y-2">
@@ -600,28 +615,28 @@ export function GlobalMarketsView({
                           return (
                             <div
                               key={branch.id}
-                              className="rounded-lg bg-slate-900/75 p-3 flex items-center justify-between gap-2 text-xs"
+                              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3 flex items-center justify-between gap-2 text-xs"
                             >
                               <div className="min-w-0">
-                                <p className="font-semibold text-white truncate">
+                                <p className="font-semibold text-[var(--text-primary)] truncate">
                                   {biz?.name ?? branch.businessId} · Tier {branch.tier}
                                 </p>
-                                <p className="font-mono-num text-emerald-400">
+                                <p className="font-mono-num text-[var(--accent-emerald)]">
                                   {formatRate(rep.netProfitPerSec)} net
                                 </p>
                               </div>
-                              <button
-                                type="button"
+                              <HoldToBuyButton
+                                indicatorTone="blue"
                                 disabled={
                                   branch.tier >= MAX_BRANCH_TIER || state.cash + 1e-6 < upgCost
                                 }
-                                onClick={() => onUpgradeBranch(branch.id)}
-                                className="px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold font-mono-num transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                                onPurchase={() => onUpgradeBranch(branch.id)}
+                                className="min-h-[34px] px-2.5 py-1.5 rounded-md bg-[var(--accent-blue)] hover:bg-[#52B6F6] disabled:bg-[var(--surface-card)] disabled:text-[var(--text-secondary)]/60 text-[#080F20] font-bold font-mono-num transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                               >
                                 {branch.tier >= MAX_BRANCH_TIER
                                   ? 'Max Tier'
                                   : `Expand · ${formatCurrency(upgCost)}`}
-                              </button>
+                              </HoldToBuyButton>
                             </div>
                           );
                         })}
@@ -630,157 +645,168 @@ export function GlobalMarketsView({
                   )}
                 </div>
               )}
-            </section>
+            </SectionCard>
           </div>
 
           {/* 20-Market Filterable Directory */}
-          <section className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 sm:p-6 space-y-4">
-            <div className="flex flex-col gap-3">
-              <h2 className="font-display text-lg font-semibold text-white whitespace-nowrap">
-                Global Market Directory ({filteredMarkets.length} / {COUNTRY_MARKETS.length})
-              </h2>
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-950/60 overflow-x-auto max-w-full">
+          <SectionCard
+            title={`Global Market Directory (${filteredMarkets.length} / ${COUNTRY_MARKETS.length})`}
+            contentClassName="space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1 p-1 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-subtle)] overflow-x-auto max-w-full">
+                <button
+                  type="button"
+                  onClick={() => setRegionFilter('all')}
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    regionFilter === 'all'
+                      ? 'bg-[var(--accent-blue)] text-[#080F20] font-bold'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  All Regions
+                </button>
+                {WORLD_REGIONS.map((region) => (
                   <button
+                    key={region}
                     type="button"
-                    onClick={() => setRegionFilter('all')}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                      regionFilter === 'all' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+                    onClick={() => setRegionFilter(region)}
+                    className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      regionFilter === region
+                        ? 'bg-[var(--accent-blue)] text-[#080F20] font-bold'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
-                    All Regions
+                    {region}
                   </button>
-                  {WORLD_REGIONS.map((region) => (
-                    <button
-                      key={region}
-                      type="button"
-                      onClick={() => setRegionFilter(region)}
-                      className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                        regionFilter === region
-                          ? 'bg-blue-600 text-white'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {region}
-                    </button>
-                  ))}
-                </div>
+                ))}
+              </div>
 
-                <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-950/60">
-                  {(
-                    [
-                      { id: 'all', label: 'All' },
-                      { id: 'unlocked', label: 'Entered' },
-                      { id: 'ready', label: 'Ready' },
-                      { id: 'locked', label: 'Locked' },
-                    ] as const
-                  ).map((st) => (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onClick={() => setStatusFilter(st.id)}
-                      className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                        statusFilter === st.id
-                          ? 'bg-slate-800 text-white'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {st.label}
-                    </button>
-                  ))}
-                </div>
+              <div className="flex items-center gap-1 p-1 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-subtle)]">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'unlocked', label: 'Entered' },
+                    { id: 'ready', label: 'Ready' },
+                    { id: 'locked', label: 'Locked' },
+                  ] as const
+                ).map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setStatusFilter(st.id)}
+                    className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      statusFilter === st.id
+                        ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)] font-semibold'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {filteredMarkets.map((m) => {
-                const mState = state.global.markets[m.id];
-                const isUnlocked = Boolean(mState?.unlocked);
-                const req = areMarketUnlockRequirementsMet(m, state);
-                const mSum = summary.byMarket[m.id];
-                const isSelected = m.id === selectedMarket.id;
-
-                return (
+            {filteredMarkets.length === 0 ? (
+              <EmptyState
+                icon={<Globe className="w-5 h-5" />}
+                title="No Markets Match This Filter"
+                description="Try selecting All Regions or All statuses to browse all 20 international markets."
+                action={
                   <button
-                    key={m.id}
                     type="button"
-                    data-testid={`market-card-${m.id}`}
-                    onClick={() => setSelectedMarketId(m.id)}
-                    className={`text-left rounded-xl p-4 transition-colors cursor-pointer space-y-2 ${
-                      isSelected
-                        ? 'bg-blue-600/20 ring-1 ring-blue-500/70'
-                        : 'bg-slate-900/70 hover:bg-slate-800/70'
-                    }`}
+                    onClick={() => {
+                      setRegionFilter('all');
+                      setStatusFilter('all');
+                    }}
+                    className="px-3.5 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-xs font-semibold text-[var(--text-primary)] cursor-pointer"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono-num text-xs font-bold text-blue-400">
-                        {m.code} · {m.region}
-                      </span>
-                      <span
-                        className={`text-[11px] font-semibold ${
-                          isUnlocked
-                            ? 'text-emerald-400'
-                            : req.met
-                              ? 'text-amber-400'
-                              : 'text-slate-500'
-                        }`}
-                      >
-                        {isUnlocked ? `${mSum?.branchCount ?? 0} br` : req.met ? 'Ready' : 'Locked'}
-                      </span>
-                    </div>
-                    <p className="font-display text-sm font-semibold text-white">{m.name}</p>
-                    <div className="flex items-center justify-between text-[11px] font-mono-num text-slate-400">
-                      <span>Dem {m.baseDemandMultiplier.toFixed(2)}x</span>
-                      <span>Cost {m.operatingCostMultiplier.toFixed(2)}x</span>
-                      <span>Tax {m.taxMultiplier.toFixed(2)}x</span>
-                    </div>
+                    Reset Filters
                   </button>
-                );
-              })}
-            </div>
-          </section>
+                }
+              />
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {filteredMarkets.map((m) => {
+                  const mState = state.global.markets[m.id];
+                  const isUnlocked = Boolean(mState?.unlocked);
+                  const req = areMarketUnlockRequirementsMet(m, state);
+                  const mSum = summary.byMarket[m.id];
+                  const isSelected = m.id === selectedMarket.id;
+
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      data-testid={`market-card-${m.id}`}
+                      onClick={() => setSelectedMarketId(m.id)}
+                      className={`text-left rounded-xl border p-4 transition-colors cursor-pointer space-y-2 ${
+                        isSelected
+                          ? 'bg-[#38A9F4]/12 border-[#38A9F4]/60'
+                          : 'bg-[var(--bg-secondary)] border-[var(--border-subtle)] hover:border-[#38A9F4]/40'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono-num text-xs font-bold text-[var(--accent-blue)]">
+                          {m.code} · {m.region}
+                        </span>
+                        <span
+                          className={`text-[11px] font-semibold ${
+                            isUnlocked
+                              ? 'text-[var(--status-positive)]'
+                              : req.met
+                                ? 'text-[var(--accent-gold)]'
+                                : 'text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {isUnlocked ? `${mSum?.branchCount ?? 0} br` : req.met ? 'Ready' : 'Locked'}
+                        </span>
+                      </div>
+                      <p className="font-display text-sm font-semibold text-[var(--text-primary)]">
+                        {m.name}
+                      </p>
+                      <div className="flex items-center justify-between text-[11px] font-mono-num text-[var(--text-secondary)]">
+                        <span>Dem {m.baseDemandMultiplier.toFixed(2)}x</span>
+                        <span>Cost {m.operatingCostMultiplier.toFixed(2)}x</span>
+                        <span>Tax {m.taxMultiplier.toFixed(2)}x</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </SectionCard>
         </div>
       )}
 
       {/* ACTIVE BRANCHES TAB */}
       {subTab === 'branches' && (
-        <section className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 sm:p-6 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="font-display text-lg font-semibold text-white">
-                International Branch Network
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Scale regional capacity up to Tier {MAX_BRANCH_TIER} or close branches for a 50% capital refund
-              </p>
-            </div>
-            <span className="font-mono-num text-xs text-slate-400">
-              Asset Value: {formatCurrency(summary.branchAssetValue)}
+        <SectionCard
+          title="International Branch Network"
+          description={`Scale regional capacity up to Tier ${MAX_BRANCH_TIER} or close branches for a 50% capital refund`}
+          action={
+            <span className="font-mono-num text-xs text-[var(--text-secondary)]">
+              Asset Value: <NumberDisplay value={summary.branchAssetValue} inspectable />
             </span>
-          </div>
-
+          }
+        >
           {state.global.branches.length === 0 ? (
-            <div className="py-10 text-center space-y-3">
-              <Building2 className="w-8 h-8 text-slate-600 mx-auto" aria-hidden="true" />
-              <div className="space-y-1">
-                <p className="text-sm font-medium text-slate-200">
-                  No international branches opened yet
-                </p>
-                <p className="text-xs text-slate-400">
-                  Select an entered market on the World Markets map to expand any owned business abroad.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSubTab('markets')}
-                className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-colors cursor-pointer"
-              >
-                Explore World Markets
-              </button>
-            </div>
+            <EmptyState
+              icon={<Building2 className="w-6 h-6" />}
+              title="No international branches opened yet"
+              description="Select an entered market on the World Markets map to expand any owned business abroad."
+              action={
+                <button
+                  type="button"
+                  onClick={() => setSubTab('markets')}
+                  className="px-4 py-2 rounded-lg bg-[var(--accent-emerald)] hover:bg-[#2FD8A6] text-[#080F20] text-xs font-bold transition-colors cursor-pointer"
+                >
+                  Explore World Markets
+                </button>
+              }
+            />
           ) : (
-            <div className="divide-y divide-slate-800/80">
+            <div className="divide-y divide-[var(--border-subtle)]">
               {state.global.branches.map((branch) => {
                 const market = getMarketById(branch.marketId);
                 const biz = ALL_BUSINESSES.find((b) => b.id === branch.businessId);
@@ -805,34 +831,35 @@ export function GlobalMarketsView({
                     className="py-4 first:pt-1 last:pb-1 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
                   >
                     <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                        <span className="font-mono-num text-xs font-bold text-blue-400">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono-num text-xs font-bold text-[var(--accent-blue)]">
                           {market?.code ?? branch.marketId}
                         </span>
-                        <h3 className="font-display text-base font-semibold text-white">
+                        <h3 className="font-display text-base font-semibold text-[var(--text-primary)]">
                           {biz?.name ?? branch.businessId} — {market?.name ?? branch.marketId}
                         </h3>
-                        <span className="font-mono-num text-xs text-amber-400">
-                          Tier {branch.tier} / {MAX_BRANCH_TIER}
-                        </span>
+                        <StatusBadge
+                          label={`Tier ${branch.tier} / ${MAX_BRANCH_TIER}`}
+                          tone="gold"
+                        />
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs font-mono-num text-slate-400">
-                        <span className="text-slate-200">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs font-mono-num text-[var(--text-secondary)]">
+                        <span className="text-[var(--text-primary)]">
                           Rev {formatRate(rep.grossRevenuePerSec)}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span className="text-rose-400">
+                        <span className="text-[var(--status-negative)]">
                           Cost -{formatRate(rep.operatingCostPerSec)}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span className="text-amber-400">Tax -{formatRate(rep.taxPerSec)}</span>
+                        <span className="text-[var(--accent-gold)]">Tax -{formatRate(rep.taxPerSec)}</span>
                         <span aria-hidden="true">·</span>
                         <span
                           className={
                             rep.netProfitPerSec >= 0
-                              ? 'text-emerald-400 font-semibold'
-                              : 'text-rose-400 font-semibold'
+                              ? 'text-[var(--status-positive)] font-semibold'
+                              : 'text-[var(--status-negative)] font-semibold'
                           }
                         >
                           Net {formatRate(rep.netProfitPerSec)}
@@ -840,27 +867,27 @@ export function GlobalMarketsView({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <HoldToBuyButton
                         data-testid={`branch-upgrade-${branch.id}`}
+                        indicatorTone="blue"
                         disabled={!canUpgrade}
-                        onClick={() => onUpgradeBranch(branch.id)}
-                        className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-xs font-semibold font-mono-num transition-colors cursor-pointer disabled:cursor-not-allowed inline-flex items-center gap-1.5 whitespace-nowrap"
+                        onPurchase={() => onUpgradeBranch(branch.id)}
+                        className="min-h-[38px] px-3.5 py-2 rounded-lg bg-[var(--accent-blue)] hover:bg-[#52B6F6] disabled:bg-[var(--bg-secondary)] disabled:text-[var(--text-secondary)]/60 text-[#080F20] text-xs font-bold font-mono-num transition-colors cursor-pointer disabled:cursor-not-allowed inline-flex items-center gap-1.5 whitespace-nowrap"
                       >
-                        <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
+                        <TrendingUp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         <span>
                           {branch.tier >= MAX_BRANCH_TIER
                             ? 'Max Tier'
                             : `Expand · ${formatCurrency(upgradeCost)}`}
                         </span>
-                      </button>
+                      </HoldToBuyButton>
 
                       <button
                         type="button"
                         data-testid={`branch-close-${branch.id}`}
-                        onClick={() => onCloseBranch(branch.id)}
-                        className="px-3.5 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-semibold font-mono-num transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
+                        onClick={() => setBranchToClose(branch)}
+                        className="min-h-[38px] px-3.5 py-2 rounded-lg border border-[#F16B75]/35 bg-[#F16B75]/12 hover:bg-[#F16B75]/22 text-[#F68D95] text-xs font-semibold font-mono-num transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Close · +{formatCurrency(refund)}</span>
@@ -871,27 +898,19 @@ export function GlobalMarketsView({
               })}
             </div>
           )}
-        </section>
+        </SectionCard>
       )}
 
       {/* REGIONAL PERFORMANCE TAB */}
       {subTab === 'performance' && (
-        <section className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 sm:p-6 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="font-display text-lg font-semibold text-white">
-                20-Market Conditions & Regional P&L
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Compare demand, operating cost, corporate tax multipliers, and live regional profit across every country
-              </p>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table data-testid="global-performance-table" className="w-full text-left text-xs">
+        <SectionCard
+          title="20-Market Conditions & Regional P&L"
+          description="Compare demand, operating cost, corporate tax multipliers, and live regional profit across every country"
+        >
+          <div className="overflow-x-auto -mx-2 px-2">
+            <table data-testid="global-performance-table" className="w-full min-w-[680px] text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-800 text-slate-400">
+                <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
                   <th className="py-2 pr-3 font-medium">Market</th>
                   <th className="py-2 px-2 font-medium">Region</th>
                   <th className="py-2 px-2 font-medium">Condition</th>
@@ -902,13 +921,13 @@ export function GlobalMarketsView({
                   <th className="py-2 pl-2 font-medium text-right">Net / sec</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/70">
+              <tbody className="divide-y divide-[var(--border-subtle)]/60">
                 {COUNTRY_MARKETS.map((m) => {
                   const mState = state.global.markets[m.id];
                   const mSum = summary.byMarket[m.id];
                   const isUnlocked = Boolean(mState?.unlocked);
                   return (
-                    <tr key={m.id} className="hover:bg-slate-800/30">
+                    <tr key={m.id} className="hover:bg-[var(--surface-elevated)]/40 transition-colors">
                       <td className="py-2.5 pr-3 whitespace-nowrap">
                         <button
                           type="button"
@@ -916,47 +935,38 @@ export function GlobalMarketsView({
                             setSelectedMarketId(m.id);
                             setSubTab('markets');
                           }}
-                          className="font-medium text-slate-100 hover:text-blue-400 cursor-pointer text-left"
+                          className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-blue)] cursor-pointer text-left"
                         >
-                          <span className="font-mono-num text-blue-400 mr-1.5">{m.code}</span>
+                          <span className="font-mono-num text-[var(--accent-blue)] mr-1.5">{m.code}</span>
                           {m.name}
                         </button>
                       </td>
-                      <td className="py-2.5 px-2 text-slate-400 whitespace-nowrap">{m.region}</td>
+                      <td className="py-2.5 px-2 text-[var(--text-secondary)] whitespace-nowrap">{m.region}</td>
                       <td className="py-2.5 px-2 font-mono-num whitespace-nowrap">
-                        <span
-                          className={
-                            mState?.conditionLabel === 'Booming' ||
-                            mState?.conditionLabel === 'Growing'
-                              ? 'text-emerald-400'
-                              : mState?.conditionLabel === 'Cooling'
-                                ? 'text-rose-400'
-                                : 'text-amber-400'
-                          }
-                        >
-                          {mState?.conditionLabel ?? 'Steady'} (
-                          {((mState?.demandShift ?? 1) * 100).toFixed(0)}%)
-                        </span>
+                        <StatusBadge
+                          tone={getConditionTone(mState?.conditionLabel)}
+                          label={`${mState?.conditionLabel ?? 'Steady'} (${((mState?.demandShift ?? 1) * 100).toFixed(0)}%)`}
+                        />
                       </td>
-                      <td className="py-2.5 px-2 text-right font-mono-num text-slate-200">
+                      <td className="py-2.5 px-2 text-right font-mono-num text-[var(--text-primary)]">
                         {m.baseDemandMultiplier.toFixed(2)}x
                       </td>
-                      <td className="py-2.5 px-2 text-right font-mono-num text-slate-200">
+                      <td className="py-2.5 px-2 text-right font-mono-num text-[var(--text-primary)]">
                         {m.operatingCostMultiplier.toFixed(2)}x
                       </td>
-                      <td className="py-2.5 px-2 text-right font-mono-num text-slate-200">
+                      <td className="py-2.5 px-2 text-right font-mono-num text-[var(--text-primary)]">
                         {m.taxMultiplier.toFixed(2)}x
                       </td>
-                      <td className="py-2.5 px-2 text-right font-mono-num text-slate-300">
+                      <td className="py-2.5 px-2 text-right font-mono-num text-[var(--text-secondary)]">
                         {isUnlocked ? mSum?.branchCount ?? 0 : 'Locked'}
                       </td>
                       <td
                         className={`py-2.5 pl-2 text-right font-mono-num font-semibold whitespace-nowrap ${
                           (mSum?.netProfitPerSec ?? 0) > 0
-                            ? 'text-emerald-400'
+                            ? 'text-[var(--status-positive)]'
                             : (mSum?.netProfitPerSec ?? 0) < 0
-                              ? 'text-rose-400'
-                              : 'text-slate-500'
+                              ? 'text-[var(--status-negative)]'
+                              : 'text-[var(--text-secondary)]'
                         }`}
                       >
                         {formatRate(mSum?.netProfitPerSec ?? 0)}
@@ -967,7 +977,54 @@ export function GlobalMarketsView({
               </tbody>
             </table>
           </div>
-        </section>
+        </SectionCard>
+      )}
+
+      {/* Confirm Branch Closure Dialog */}
+      {branchToClose && (
+        <ConfirmDialog
+          title="Close International Branch?"
+          titleId="close-branch-dialog-title"
+          subtitle={`${closeTargetBiz?.name ?? branchToClose.businessId} · ${closeTargetMarket?.name ?? branchToClose.marketId}`}
+          testId="confirm-close-branch-dialog"
+          onClose={() => setBranchToClose(null)}
+          accentBorderClass="border-[#F16B75]/45"
+          icon={
+            <div className="w-11 h-11 rounded-xl bg-[#F16B75]/14 border border-[#F16B75]/35 flex items-center justify-center text-[var(--status-negative)]">
+              <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+            </div>
+          }
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setBranchToClose(null)}
+                className="min-h-[42px] px-4 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--bg-secondary)] text-[var(--text-primary)] text-xs font-semibold cursor-pointer"
+              >
+                Keep Branch
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-close-branch-btn"
+                onClick={() => {
+                  onCloseBranch(branchToClose.id);
+                  setBranchToClose(null);
+                }}
+                className="min-h-[42px] px-4 py-2 rounded-lg bg-[var(--status-negative)] hover:bg-[#F5828B] text-[#080F20] text-xs font-bold cursor-pointer"
+              >
+                Close &amp; Refund +{formatCurrency(calculateBranchCloseRefund(branchToClose))}
+              </button>
+            </>
+          }
+        >
+          <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+            Closing this Tier {branchToClose.tier} regional branch ends its{' '}
+            <span className="font-mono-num text-[var(--text-primary)] font-semibold">
+              {formatRate(closeTargetReport?.netProfitPerSec ?? 0)}
+            </span>{' '}
+            net profit stream and returns a 50% capital refund to liquid cash.
+          </p>
+        </ConfirmDialog>
       )}
     </div>
   );

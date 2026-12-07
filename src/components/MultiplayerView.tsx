@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   Clock,
   Cloud,
@@ -54,6 +55,17 @@ import type {
   MultiplayerWorkspacePayload,
   WalletAdjustmentReceipt,
 } from '../types/multiplayer';
+import { parsePositiveAmountInput } from './finance/financeHelpers';
+import {
+  ConfirmDialog,
+  EmptyState,
+  MetricCard,
+  NumberDisplay,
+  PageHeader,
+  SectionCard,
+  StatusBadge,
+} from './ui';
+import type { StatusTone } from './ui';
 
 interface MultiplayerViewProps {
   state: GameState;
@@ -72,12 +84,12 @@ type MultiplayerSubTab = 'overview' | 'leaderboard' | 'alliances' | 'social' | '
 type LeaderboardScope = 'all' | 'friends' | 'alliance';
 type AuthMode = 'register' | 'login' | 'reset';
 
-const LEAGUE_STYLES: Record<LeagueId, { badge: string; label: string }> = {
-  bronze: { badge: 'text-amber-400 border-amber-500/40 bg-amber-500/10', label: 'Bronze' },
-  silver: { badge: 'text-slate-200 border-slate-500/40 bg-slate-500/15', label: 'Silver' },
-  gold: { badge: 'text-yellow-300 border-yellow-400/50 bg-yellow-400/15', label: 'Gold' },
-  platinum: { badge: 'text-cyan-300 border-cyan-400/50 bg-cyan-400/15', label: 'Platinum' },
-  diamond: { badge: 'text-emerald-300 border-emerald-400/50 bg-emerald-400/15', label: 'Diamond' },
+const LEAGUE_META: Record<LeagueId, { tone: StatusTone; label: string }> = {
+  bronze: { tone: 'gold', label: 'Bronze' },
+  silver: { tone: 'neutral', label: 'Silver' },
+  gold: { tone: 'warning', label: 'Gold' },
+  platinum: { tone: 'info', label: 'Platinum' },
+  diamond: { tone: 'positive', label: 'Diamond' },
 };
 
 const LEAGUE_DIVISIONS: readonly {
@@ -115,8 +127,8 @@ export function MultiplayerView({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [infoBanner, setInfoBanner] = useState<string | null>(null);
+  const [confirmLeaveAlliance, setConfirmLeaveAlliance] = useState(false);
 
-  // Firestore social & multiplayer state
   const [leaderboard, setLeaderboard] = useState<FirebaseLeaderboardItem[]>([]);
   const [leaderboardScope, setLeaderboardScope] = useState<LeaderboardScope>('all');
   const [friendRequests, setFriendRequests] = useState<FirebaseFriendRequestItem[]>([]);
@@ -179,7 +191,6 @@ export function MultiplayerView({
     }
   }, [fb.user, fb.emailVerified, fb.profile, loadFirestoreSocialData]);
 
-  // Live bounded Firestore listener for member-only Alliance Chat
   useEffect(() => {
     if (!fb.user || !fb.emailVerified || !activeAllianceId) {
       setAllianceMessages([]);
@@ -328,6 +339,7 @@ export function MultiplayerView({
         memberCount: currentAlliance.memberCount,
         leaderUserId: currentAlliance.leaderUserId,
       });
+      setConfirmLeaveAlliance(false);
       await fb.refreshProfile(state);
       await loadFirestoreSocialData();
       onNotify('Left cooperative alliance.');
@@ -404,11 +416,16 @@ export function MultiplayerView({
     onNotify('Exported save data JSON.');
   };
 
-  const handleEventContribute = (eventId: string) => {
+  const handleEventContribute = (eventId: string, defaultVal: number) => {
     if (!token) return;
-    const raw = Number(eventContribInputs[eventId] ?? '50');
+    const rawStr = eventContribInputs[eventId] ?? String(defaultVal);
+    const parsed = parsePositiveAmountInput(rawStr);
+    if (!parsed.valid) {
+      setErrorBanner(parsed.error ?? 'Enter a valid contribution amount.');
+      return;
+    }
     void runAction(`evt_contrib_${eventId}`, async () => {
-      const receipt = await multiplayerApi.contributeEvent(token, eventId, raw);
+      const receipt = await multiplayerApi.contributeEvent(token, eventId, parsed.amount);
       onApplyReceipt(receipt);
       onNotify(receipt.reason);
     });
@@ -461,56 +478,51 @@ export function MultiplayerView({
   const isVerifiedSignedIn = Boolean(fb.user && fb.emailVerified);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 animate-view-enter">
       {/* Header + Cloud Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-white">
-            Cloud Profile &amp; Multiplayer
-          </h1>
-          <p className="text-sm text-slate-400 mt-0.5">
-            Firebase authentication, Cloud Firestore save sync, leaderboards, friends, and alliances
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {isVerifiedSignedIn && (
-            <button
-              type="button"
-              data-testid="mp-sync-button"
-              disabled={busyAction === 'cloud_sync' || !fb.networkOnline}
-              onClick={handleCloudSync}
-              className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <Cloud className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>
-                {busyAction === 'cloud_sync' || fb.syncStatus === 'syncing'
-                  ? 'Syncing...'
-                  : fb.cloudRevision !== null
-                    ? `Sync Cloud (Rev #${fb.cloudRevision})`
-                    : 'Sync Cloud Save'}
-              </span>
-            </button>
-          )}
-          {fb.user && (
-            <button
-              type="button"
-              data-testid="mp-logout-button"
-              onClick={() => void fb.signOutAccount()}
-              className="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-800 text-xs font-medium text-slate-200 transition-colors cursor-pointer inline-flex items-center gap-1.5"
-            >
-              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Sign Out</span>
-            </button>
-          )}
-        </div>
-      </div>
+      <PageHeader
+        title="Cloud Profile & Multiplayer"
+        subtitle="Firebase authentication, Cloud Firestore save sync, leaderboards, friends, and alliances."
+        actions={
+          <>
+            {isVerifiedSignedIn && (
+              <button
+                type="button"
+                data-testid="mp-sync-button"
+                disabled={busyAction === 'cloud_sync' || !fb.networkOnline}
+                onClick={handleCloudSync}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[var(--accent-emerald)] hover:bg-[#2FD8A6] disabled:opacity-60 text-[#080F20] text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Cloud className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>
+                  {busyAction === 'cloud_sync' || fb.syncStatus === 'syncing'
+                    ? 'Syncing...'
+                    : fb.cloudRevision !== null
+                      ? `Sync Cloud (Rev #${fb.cloudRevision})`
+                      : 'Sync Cloud Save'}
+                </span>
+              </button>
+            )}
+            {fb.user && (
+              <button
+                type="button"
+                data-testid="mp-logout-button"
+                onClick={() => void fb.signOutAccount()}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] text-xs font-medium text-[var(--text-primary)] transition-colors cursor-pointer inline-flex items-center gap-1.5"
+              >
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Sign Out</span>
+              </button>
+            )}
+          </>
+        }
+      />
 
       {/* Sub-Tabs */}
       <div
         role="tablist"
         aria-label="Multiplayer sections"
-        className="flex items-center gap-1 p-1 rounded-lg bg-[#0A1222] border border-slate-800/80 overflow-x-auto"
+        className="flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-subtle)] overflow-x-auto max-w-full"
       >
         {(
           [
@@ -528,10 +540,10 @@ export function MultiplayerView({
             aria-selected={subTab === tab.id}
             data-testid={`mp-tab-${tab.id}`}
             onClick={() => setSubTab(tab.id)}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               subTab === tab.id
-                ? 'bg-blue-600 text-white'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-[var(--accent-blue)] text-[#080F20] font-bold'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
             {tab.label}
@@ -543,14 +555,14 @@ export function MultiplayerView({
         <div
           role="alert"
           data-testid="mp-error-banner"
-          className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200 flex items-center justify-between gap-2"
+          className="rounded-xl border border-[#F16B75]/45 bg-[#F16B75]/12 px-4 py-2.5 text-xs text-[#F68D95] flex items-center justify-between gap-2"
         >
           <span>{errorBanner}</span>
           <button
             type="button"
             aria-label="Dismiss error"
             onClick={() => setErrorBanner(null)}
-            className="text-rose-300 hover:text-white cursor-pointer"
+            className="text-[#F68D95] hover:text-[var(--text-primary)] cursor-pointer p-1"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -561,14 +573,14 @@ export function MultiplayerView({
         <div
           role="status"
           data-testid="mp-info-banner"
-          className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200 flex items-center justify-between gap-2"
+          className="rounded-xl border border-[#24C78A]/40 bg-[#24C78A]/12 px-4 py-2.5 text-xs text-[#4CE0A8] flex items-center justify-between gap-2"
         >
           <span>{infoBanner}</span>
           <button
             type="button"
             aria-label="Dismiss notice"
             onClick={() => setInfoBanner(null)}
-            className="text-emerald-300 hover:text-white cursor-pointer"
+            className="text-[#4CE0A8] hover:text-[var(--text-primary)] cursor-pointer p-1"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -577,16 +589,19 @@ export function MultiplayerView({
 
       {/* Email Verification Pending Card */}
       {fb.user && !fb.emailVerified && (
-        <section
-          data-testid="mp-verify-email-card"
-          className="rounded-xl border border-amber-500/40 bg-[#0F192D] p-5 space-y-3"
+        <SectionCard
+          testId="mp-verify-email-card"
+          className="border-[#EAB45B]/45"
+          contentClassName="space-y-3"
         >
-          <div className="flex items-center gap-2 text-amber-400 text-xs font-semibold uppercase tracking-wider">
+          <div className="flex items-center gap-2 text-[var(--accent-gold)] text-xs font-semibold uppercase tracking-wider">
             <MailCheck className="w-4 h-4" aria-hidden="true" />
             <span>Email Verification Required</span>
           </div>
-          <p className="text-sm text-slate-200">
-            Signed in as <span className="font-semibold text-white">{fb.user.email}</span>. Click the verification link sent to your inbox to activate Cloud Firestore save sync, leaderboards, and alliances. Your local single-player progress remains safe.
+          <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+            Signed in as{' '}
+            <span className="font-semibold text-[var(--text-primary)]">{fb.user.email}</span>.
+            Click the verification link sent to your inbox to activate Cloud Firestore save sync, leaderboards, and alliances. Your local single-player progress remains safe.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -594,7 +609,7 @@ export function MultiplayerView({
               data-testid="mp-check-verified-btn"
               disabled={busyAction === 'verify_check'}
               onClick={handleCheckVerified}
-              className="px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
+              className="min-h-[38px] px-3.5 py-2 rounded-lg bg-[var(--accent-emerald)] hover:bg-[#2FD8A6] text-[#080F20] text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
             >
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>I&apos;ve Verified — Check Status</span>
@@ -604,79 +619,64 @@ export function MultiplayerView({
               data-testid="mp-resend-verified-btn"
               disabled={busyAction === 'verify_resend'}
               onClick={handleResendVerification}
-              className="px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-semibold cursor-pointer"
+              className="min-h-[38px] px-3.5 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:border-[var(--accent-blue)] text-[var(--text-primary)] text-xs font-semibold cursor-pointer"
             >
               Resend Verification Email
             </button>
           </div>
-        </section>
+        </SectionCard>
       )}
 
       {/* Firebase Authentication Gate (shown cleanly when signed out) */}
       {!fb.user && (
-        <section className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <SectionCard contentClassName="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-5 space-y-3">
-            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-400">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--accent-gold)]">
               <ShieldCheck className="w-4 h-4" aria-hidden="true" />
               <span>Firebase Authentication</span>
             </div>
-            <h2 className="font-display text-xl font-bold text-white">
+            <h2 className="font-display text-xl font-bold text-[var(--text-primary)]">
               {authMode === 'register'
                 ? 'Create Your Tycoon Account'
                 : authMode === 'reset'
                   ? 'Reset Account Password'
                   : 'Sign In for Cloud Save & Online'}
             </h2>
-            <p className="text-xs text-slate-300 leading-relaxed">
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
               Sign in with Email/Password or Google to sync your Business Empire to Cloud Firestore, join alliances, add friends, and appear on the live leaderboard. Single-player progression continues seamlessly offline.
             </p>
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <button
-                type="button"
-                data-testid="mp-mode-login"
-                onClick={() => setAuthMode('login')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
-                  authMode === 'login'
-                    ? 'bg-blue-600 text-white border-blue-500'
-                    : 'bg-[#0A1222] text-slate-300 border-slate-800 hover:border-slate-700'
-                }`}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                data-testid="mp-mode-register"
-                onClick={() => setAuthMode('register')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
-                  authMode === 'register'
-                    ? 'bg-blue-600 text-white border-blue-500'
-                    : 'bg-[#0A1222] text-slate-300 border-slate-800 hover:border-slate-700'
-                }`}
-              >
-                Create Account
-              </button>
-              <button
-                type="button"
-                data-testid="mp-mode-reset"
-                onClick={() => setAuthMode('reset')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
-                  authMode === 'reset'
-                    ? 'bg-blue-600 text-white border-blue-500'
-                    : 'bg-[#0A1222] text-slate-300 border-slate-800 hover:border-slate-700'
-                }`}
-              >
-                Reset Password
-              </button>
+              {(
+                [
+                  { id: 'login', label: 'Sign In' },
+                  { id: 'register', label: 'Create Account' },
+                  { id: 'reset', label: 'Reset Password' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  data-testid={`mp-mode-${m.id}`}
+                  onClick={() => setAuthMode(m.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                    authMode === m.id
+                      ? 'bg-[var(--accent-blue)] text-[#080F20] font-bold border-[var(--accent-blue)]'
+                      : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
             </div>
 
-            <div className="pt-2 border-t border-slate-800/70">
+            <div className="pt-2 border-t border-[var(--border-subtle)]">
               <button
                 type="button"
                 data-testid="mp-google-signin"
                 disabled={busyAction === 'google_auth' || !fb.authReady}
                 onClick={handleGoogleLogin}
-                className="w-full px-4 py-2 rounded-lg bg-slate-100 hover:bg-white disabled:opacity-60 text-slate-900 text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2"
+                className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-[#F4F7FC] hover:bg-white disabled:opacity-60 text-[#080F20] text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2"
               >
                 <span>{busyAction === 'google_auth' ? 'Connecting Google...' : 'Continue with Google'}</span>
               </button>
@@ -685,7 +685,7 @@ export function MultiplayerView({
 
           <form onSubmit={handleFirebaseAuthSubmit} className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className={authMode === 'reset' ? 'sm:col-span-2' : ''}>
-              <label htmlFor="mp-email" className="block text-xs text-slate-300 mb-1">
+              <label htmlFor="mp-email" className="block text-xs text-[var(--text-secondary)] mb-1">
                 Email Address
               </label>
               <input
@@ -696,13 +696,13 @@ export function MultiplayerView({
                 placeholder="alex@empire.example"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-[#0A1222] border border-slate-800 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none focus:border-[var(--accent-blue)]"
               />
             </div>
 
             {authMode !== 'reset' && (
               <div>
-                <label htmlFor="mp-password" className="block text-xs text-slate-300 mb-1">
+                <label htmlFor="mp-password" className="block text-xs text-[var(--text-secondary)] mb-1">
                   Password
                 </label>
                 <input
@@ -714,7 +714,7 @@ export function MultiplayerView({
                   placeholder="At least 6 characters"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#0A1222] border border-slate-800 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                  className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none focus:border-[var(--accent-blue)]"
                 />
               </div>
             )}
@@ -722,7 +722,7 @@ export function MultiplayerView({
             {authMode === 'register' && (
               <>
                 <div>
-                  <label htmlFor="mp-username" className="block text-xs text-slate-300 mb-1">
+                  <label htmlFor="mp-username" className="block text-xs text-[var(--text-secondary)] mb-1">
                     Username
                   </label>
                   <input
@@ -736,12 +736,12 @@ export function MultiplayerView({
                     placeholder="alex_tycoon"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-[#0A1222] border border-slate-800 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                    className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none focus:border-[var(--accent-blue)]"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="mp-displayname" className="block text-xs text-slate-300 mb-1">
+                  <label htmlFor="mp-displayname" className="block text-xs text-[var(--text-secondary)] mb-1">
                     Display Name
                   </label>
                   <input
@@ -754,12 +754,12 @@ export function MultiplayerView({
                     placeholder="Alex Mercer"
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-[#0A1222] border border-slate-800 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                    className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none focus:border-[var(--accent-blue)]"
                   />
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label htmlFor="mp-company" className="block text-xs text-slate-300 mb-1">
+                  <label htmlFor="mp-company" className="block text-xs text-[var(--text-secondary)] mb-1">
                     Corporation Name
                   </label>
                   <input
@@ -772,19 +772,19 @@ export function MultiplayerView({
                     placeholder="Vanguard Global Holdings"
                     value={companyName}
                     onChange={(e) => setCompanyName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-[#0A1222] border border-slate-800 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                    className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none focus:border-[var(--accent-blue)]"
                   />
                 </div>
               </>
             )}
 
             <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-1">
-              <span className="text-[11px] text-slate-400">
+              <span className="text-[11px] text-[var(--text-secondary)]">
                 {authMode === 'login' ? (
                   <button
                     type="button"
                     onClick={() => setAuthMode('reset')}
-                    className="text-blue-400 hover:text-blue-300 underline cursor-pointer"
+                    className="text-[var(--accent-blue)] hover:underline cursor-pointer"
                   >
                     Forgot password?
                   </button>
@@ -796,7 +796,7 @@ export function MultiplayerView({
                 type="submit"
                 data-testid="mp-auth-submit"
                 disabled={busyAction === 'auth' || !fb.authReady}
-                className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[40px] px-4 py-2 rounded-lg bg-[var(--accent-emerald)] hover:bg-[#2FD8A6] disabled:opacity-60 text-[#080F20] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
               >
                 {busyAction === 'auth'
                   ? 'Connecting...'
@@ -808,84 +808,82 @@ export function MultiplayerView({
               </button>
             </div>
           </form>
-        </section>
+        </SectionCard>
       )}
 
       {/* Top KPI Summary Strip */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-4 space-y-1">
-          <p className="text-xs text-slate-400">Global Leaderboard Rank</p>
-          <p data-testid="mp-player-rank" className="font-mono-num text-lg sm:text-xl font-bold text-amber-400">
-            {isVerifiedSignedIn && selfRankIndex >= 0
+      <section aria-label="Multiplayer summary" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <MetricCard
+          label="Global Leaderboard Rank"
+          testId="mp-player-rank"
+          value={
+            isVerifiedSignedIn && selfRankIndex >= 0
               ? `#${selfRankIndex + 1} / ${leaderboard.length}`
               : isVerifiedSignedIn
                 ? 'Syncing...'
-                : 'Guest'}
-          </p>
-          <p className="text-[11px] text-slate-400 truncate">
-            {fb.profile ? fb.profile.companyName : 'Sign in for ranked leagues'}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-4 space-y-1">
-          <p className="text-xs text-slate-400">Season Division</p>
-          <p className="font-display text-lg sm:text-xl font-bold text-blue-400">
-            {LEAGUE_STYLES[currentLeague].label}
-          </p>
-          <p className="text-[11px] text-slate-400 font-mono-num">
-            {fb.profile?.allianceTag ? `Alliance [${fb.profile.allianceTag}]` : 'No Alliance'}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-4 space-y-1">
-          <p className="text-xs text-slate-400">Cloud Save Status</p>
-          <p className="font-mono-num text-lg sm:text-xl font-bold text-emerald-400">
-            {formatCurrency(localSummary.netWorth)}
-          </p>
-          <p className="text-[11px] text-slate-400 font-mono-num">
-            {fb.syncStatus === 'synced' && fb.cloudRevision !== null
+                : 'Guest'
+          }
+          detail={fb.profile ? fb.profile.companyName : 'Sign in for ranked leagues'}
+          tone="gold"
+          icon={<Trophy className="w-4 h-4" />}
+        />
+        <MetricCard
+          label="Season Division"
+          value={<span className="font-display">{LEAGUE_META[currentLeague].label}</span>}
+          detail={fb.profile?.allianceTag ? `Alliance [${fb.profile.allianceTag}]` : 'No Alliance'}
+          tone="blue"
+          icon={<ShieldCheck className="w-4 h-4" />}
+        />
+        <MetricCard
+          label="Cloud Save Status"
+          value={<NumberDisplay value={localSummary.netWorth} inspectable />}
+          detail={
+            fb.syncStatus === 'synced' && fb.cloudRevision !== null
               ? `${formatRate(localSummary.incomePerSec)} · Cloud r${fb.cloudRevision}`
               : fb.syncStatus === 'offline_queued'
                 ? 'Offline (saved locally)'
-                : `${formatRate(localSummary.incomePerSec)} · Local`}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-4 space-y-1">
-          <p className="text-xs text-slate-400">Firestore Directory</p>
-          <p className="font-mono-num text-lg sm:text-xl font-bold text-white">
-            {isVerifiedSignedIn
+                : `${formatRate(localSummary.incomePerSec)} · Local`
+          }
+          tone="emerald"
+          icon={<Cloud className="w-4 h-4" />}
+        />
+        <MetricCard
+          label="Firestore Directory"
+          value={
+            isVerifiedSignedIn
               ? `${leaderboard.length} ${leaderboard.length === 1 ? 'Player' : 'Players'}`
-              : 'Private'}
-          </p>
-          <p className="text-[11px] text-slate-400 font-mono-num">
-            {isVerifiedSignedIn
+              : 'Private'
+          }
+          detail={
+            isVerifiedSignedIn
               ? `${onlinePlayersCount} online · ${alliances.length} ${alliances.length === 1 ? 'alliance' : 'alliances'}`
-              : 'Sign in to browse'}
-          </p>
-        </div>
+              : 'Sign in to browse'
+          }
+          tone="neutral"
+          icon={<Users className="w-4 h-4" />}
+        />
       </section>
 
       {/* SUB-TAB 1: LEAGUES & SERVER EVENTS */}
       {subTab === 'overview' && (
         <div className="space-y-5">
           {loading && !workspace && (
-            <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-6 text-center text-xs text-slate-400">
+            <SectionCard className="text-center text-xs text-[var(--text-secondary)]">
               Loading server event status...
-            </div>
+            </SectionCard>
           )}
 
           {workspace && (
             <section className="space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-display text-base font-semibold text-white flex items-center gap-2">
-                  <Globe2 className="w-4 h-4 text-blue-400" aria-hidden="true" />
+                <h2 className="font-display text-base font-semibold text-[var(--text-primary)] flex items-center gap-2">
+                  <Globe2 className="w-4 h-4 text-[var(--accent-blue)]" aria-hidden="true" />
                   <span>Competitive Seasonal Events</span>
                 </h2>
                 <button
                   type="button"
                   onClick={() => void onRefreshWorkspace()}
-                  className="text-xs font-medium text-blue-400 hover:text-blue-300 cursor-pointer"
+                  className="text-xs font-medium text-[var(--accent-blue)] hover:underline cursor-pointer"
                 >
                   Refresh Feed
                 </button>
@@ -896,49 +894,53 @@ export function MultiplayerView({
                   const pct = Math.min(100, (evt.globalProgress / Math.max(1, evt.targetTotal)) * 100);
                   const remainSec = Math.max(0, Math.floor((evt.endsAt - nowMs) / 1000));
                   const val = eventContribInputs[evt.id] ?? String(evt.minPersonalTarget);
+                  const valParsed = parsePositiveAmountInput(val);
 
                   return (
-                    <div
+                    <SectionCard
                       key={evt.id}
-                      data-testid={`mp-event-${evt.id}`}
-                      className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 space-y-4"
+                      testId={`mp-event-${evt.id}`}
+                      contentClassName="space-y-4"
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div>
-                          <h3 className="font-display text-base font-bold text-white">{evt.title}</h3>
-                          <p className="text-xs text-slate-400 mt-0.5">{evt.subtitle}</p>
+                          <h3 className="font-display text-base font-bold text-[var(--text-primary)]">
+                            {evt.title}
+                          </h3>
+                          <p className="text-xs text-[var(--text-secondary)] mt-0.5">{evt.subtitle}</p>
                         </div>
-                        <span className="font-mono-num text-[11px] text-amber-400 whitespace-nowrap inline-flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                          {formatDuration(remainSec)} left
-                        </span>
+                        <StatusBadge
+                          tone="gold"
+                          icon={<Clock className="w-3.5 h-3.5" aria-hidden="true" />}
+                          label={`${formatDuration(remainSec)} left`}
+                        />
                       </div>
 
                       <div className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-slate-400">{evt.metricLabel}</span>
-                          <span className="font-mono-num text-white font-semibold">
+                        <div className="flex items-center justify-between text-xs gap-2">
+                          <span className="text-[var(--text-secondary)]">{evt.metricLabel}</span>
+                          <span className="font-mono-num text-[var(--text-primary)] font-semibold">
                             {formatCurrency(evt.globalProgress)} / {formatCurrency(evt.targetTotal)} ({pct.toFixed(0)}%)
                           </span>
                         </div>
-                        <div className="w-full h-2.5 rounded-full bg-slate-900 overflow-hidden border border-slate-800">
+                        <div className="w-full h-2.5 rounded-full bg-[var(--bg-secondary)] overflow-hidden border border-[var(--border-subtle)]">
                           <div
-                            className="h-full bg-blue-500 transition-all duration-300"
+                            className="h-full bg-[var(--accent-blue)] transition-all duration-300"
                             style={{ width: `${pct}%` }}
                           />
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3 text-xs pt-1 border-t border-slate-800/70">
+                      <div className="grid grid-cols-2 gap-3 text-xs pt-2 border-t border-[var(--border-subtle)]">
                         <div>
-                          <span className="text-slate-400">Your Contribution</span>
-                          <div className="font-mono-num font-bold text-slate-100">
+                          <span className="text-[var(--text-secondary)]">Your Contribution</span>
+                          <div className="font-mono-num font-bold text-[var(--text-primary)]">
                             {formatCurrency(evt.myContribution)} / {formatCurrency(evt.minPersonalTarget)} min
                           </div>
                         </div>
                         <div>
-                          <span className="text-slate-400">Completion Grant</span>
-                          <div className="font-mono-num font-bold text-emerald-400">
+                          <span className="text-[var(--text-secondary)]">Completion Grant</span>
+                          <div className="font-mono-num font-bold text-[var(--accent-emerald)]">
                             +{formatCurrency(evt.rewardCash)} · +{evt.rewardRp} RP
                           </div>
                         </div>
@@ -947,22 +949,21 @@ export function MultiplayerView({
                       {token && (
                         <div className="flex flex-wrap items-center gap-2 pt-1">
                           <input
-                            type="number"
-                            min={10}
-                            step={10}
+                            type="text"
+                            inputMode="decimal"
                             aria-label={`Contribution amount for ${evt.title}`}
                             value={val}
                             onChange={(e) =>
                               setEventContribInputs((prev) => ({ ...prev, [evt.id]: e.target.value }))
                             }
-                            className="w-28 px-2.5 py-1.5 rounded-lg bg-[#0A1222] border border-slate-800 text-xs font-mono-num text-white"
+                            className="w-28 min-h-[36px] px-2.5 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-subtle)] text-xs font-mono-num text-[var(--text-primary)] focus:border-[var(--accent-blue)] focus:outline-none"
                           />
                           <button
                             type="button"
                             data-testid={`mp-event-contrib-${evt.id}`}
-                            disabled={busyAction === `evt_contrib_${evt.id}`}
-                            onClick={() => handleEventContribute(evt.id)}
-                            className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white transition-colors cursor-pointer"
+                            disabled={!valParsed.valid || busyAction === `evt_contrib_${evt.id}`}
+                            onClick={() => handleEventContribute(evt.id, evt.minPersonalTarget)}
+                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[var(--accent-blue)] hover:bg-[#52B6F6] disabled:opacity-50 text-xs font-bold text-[#080F20] transition-colors cursor-pointer disabled:cursor-not-allowed"
                           >
                             Contribute Cash
                           </button>
@@ -971,19 +972,19 @@ export function MultiplayerView({
                             data-testid={`mp-event-claim-${evt.id}`}
                             disabled={!evt.canClaim || busyAction === `evt_claim_${evt.id}`}
                             onClick={() => handleEventClaim(evt.id)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ml-auto ${
+                            className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ml-auto ${
                               evt.claimed
-                                ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/40'
+                                ? 'bg-[#24C78A]/15 text-[var(--status-positive)] border border-[#24C78A]/40'
                                 : evt.canClaim
-                                  ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer'
-                                  : 'bg-slate-800/70 text-slate-500 cursor-not-allowed'
+                                  ? 'bg-[var(--accent-gold)] hover:bg-[#E1BC6A] text-[#080F20] cursor-pointer'
+                                  : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)]/60 border border-[var(--border-subtle)] cursor-not-allowed'
                             }`}
                           >
                             {evt.claimed ? 'Claimed' : 'Claim Reward'}
                           </button>
                         </div>
                       )}
-                    </div>
+                    </SectionCard>
                   );
                 })}
               </div>
@@ -991,51 +992,41 @@ export function MultiplayerView({
           )}
 
           {/* Competitive Leagues */}
-          <section className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 space-y-3">
-            <h2 className="font-display text-base font-semibold text-white flex items-center gap-2">
-              <Trophy className="w-4 h-4 text-amber-400" aria-hidden="true" />
-              <span>Seasonal League Divisions</span>
-            </h2>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-              {LEAGUE_DIVISIONS.map((tier) => {
-                const isCurrent = currentLeague === tier.id;
-                return (
-                  <div
-                    key={tier.id}
-                    className={`rounded-lg border p-3 space-y-1 ${
-                      isCurrent
-                        ? 'border-blue-500/70 bg-blue-600/15'
-                        : 'border-slate-800 bg-[#0A1222]'
-                    }`}
-                  >
-                    <div className="text-xs font-bold text-white">{tier.name}</div>
-                    <div className="font-mono-num text-[11px] text-slate-400">
-                      Net Worth {formatCurrency(tier.minNetWorth)}+
-                    </div>
-                    <div className="font-mono-num text-[11px] text-emerald-400">
-                      Tier Target {formatCurrency(tier.seasonRewardCash)}
-                    </div>
+          <SectionCard
+            title="Seasonal League Divisions"
+            contentClassName="grid grid-cols-2 sm:grid-cols-5 gap-3"
+          >
+            {LEAGUE_DIVISIONS.map((tier) => {
+              const isCurrent = currentLeague === tier.id;
+              return (
+                <div
+                  key={tier.id}
+                  className={`rounded-xl border p-3.5 space-y-1 ${
+                    isCurrent
+                      ? 'border-[#38A9F4]/65 bg-[#38A9F4]/12'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)]'
+                  }`}
+                >
+                  <div className="text-xs font-bold text-[var(--text-primary)]">{tier.name}</div>
+                  <div className="font-mono-num text-[11px] text-[var(--text-secondary)]">
+                    Net Worth {formatCurrency(tier.minNetWorth)}+
                   </div>
-                );
-              })}
-            </div>
-          </section>
+                  <div className="font-mono-num text-[11px] text-[var(--accent-emerald)]">
+                    Tier Target {formatCurrency(tier.seasonRewardCash)}
+                  </div>
+                </div>
+              );
+            })}
+          </SectionCard>
         </div>
       )}
 
       {/* SUB-TAB 2: FIRESTORE LEADERBOARD */}
       {subTab === 'leaderboard' && (
-        <section className="rounded-xl border border-slate-800/80 bg-[#0F192D] overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="font-display text-base font-semibold text-white">
-                Cloud Firestore Global Leaderboard
-              </h2>
-              <p className="text-xs text-slate-400">
-                Top verified empires ranked by net worth (live query bounded to top 50)
-              </p>
-            </div>
-
+        <SectionCard
+          title="Cloud Firestore Global Leaderboard"
+          description="Top verified empires ranked by net worth (live query bounded to top 50)"
+          action={
             <div className="flex items-center gap-1">
               {(
                 [
@@ -1048,31 +1039,35 @@ export function MultiplayerView({
                   key={scope.id}
                   type="button"
                   onClick={() => setLeaderboardScope(scope.id)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                     leaderboardScope === scope.id
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-[#0A1222] text-slate-400 hover:text-white border border-slate-800'
+                      ? 'bg-[var(--accent-blue)] text-[#080F20] font-bold'
+                      : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)]'
                   }`}
                 >
                   {scope.label}
                 </button>
               ))}
             </div>
-          </div>
-
+          }
+        >
           {!isVerifiedSignedIn ? (
-            <div className="p-8 text-center text-sm text-slate-400">
-              Sign in with a verified Firebase account above to inspect the live leaderboard.
-            </div>
+            <EmptyState
+              icon={<Trophy className="w-5 h-5" />}
+              title="Sign in to View Leaderboard"
+              description="Sign in with a verified Firebase account above to inspect the live leaderboard."
+            />
           ) : filteredLeaderboard.length === 0 ? (
-            <div className="p-8 text-center text-sm text-slate-400">
-              No leaderboard entries match this filter yet.
-            </div>
+            <EmptyState
+              icon={<Users className="w-5 h-5" />}
+              title="No Matching Entries"
+              description="No leaderboard entries match this filter yet."
+            />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs sm:text-sm">
+            <div className="overflow-x-auto -mx-2 px-2">
+              <table className="w-full min-w-[680px] text-left text-xs sm:text-sm">
                 <thead>
-                  <tr className="border-b border-slate-800/80 text-slate-400 text-xs">
+                  <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] text-xs">
                     <th className="py-3 px-4 font-medium">Rank</th>
                     <th className="py-3 px-4 font-medium">Corporation</th>
                     <th className="py-3 px-3 font-medium">Owner</th>
@@ -1083,44 +1078,49 @@ export function MultiplayerView({
                     <th className="py-3 px-4 font-medium text-right">Prestige</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/70">
+                <tbody className="divide-y divide-[var(--border-subtle)]/60">
                   {filteredLeaderboard.map((entry, idx) => (
                     <tr
                       key={entry.uid}
-                      className={entry.uid === myUid ? 'bg-emerald-500/10 text-white' : 'text-slate-200'}
+                      className={
+                        entry.uid === myUid
+                          ? 'bg-[#19C995]/10 text-[var(--text-primary)]'
+                          : 'text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]/40 transition-colors'
+                      }
                     >
-                      <td className="py-3 px-4 font-mono-num font-bold text-amber-400">
+                      <td className="py-3 px-4 font-mono-num font-bold text-[var(--accent-gold)]">
                         #{idx + 1}
                       </td>
                       <td className="py-3 px-4">
-                        <div className="font-semibold text-white">
+                        <div className="font-semibold text-[var(--text-primary)]">
                           {entry.allianceTag ? `[${entry.allianceTag}] ` : ''}
                           {entry.companyName}
                         </div>
                       </td>
                       <td className="py-3 px-3">
-                        <span className="text-slate-200">{entry.username}</span>
+                        <span className="text-[var(--text-primary)]">{entry.username}</span>
                         {entry.online && (
-                          <span className="ml-2 text-[11px] font-semibold text-emerald-400">
+                          <span className="ml-2 text-[11px] font-semibold text-[var(--status-positive)]">
                             Online
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-xs capitalize">
-                        <span className={LEAGUE_STYLES[entry.league].badge + ' px-2 py-0.5 rounded border text-[11px]'}>
-                          {LEAGUE_STYLES[entry.league].label}
-                        </span>
+                      <td className="py-3 px-3 text-xs">
+                        <StatusBadge
+                          label={LEAGUE_META[entry.league].label}
+                          tone={LEAGUE_META[entry.league].tone}
+                        />
                       </td>
                       <td className="py-3 px-3 text-right font-mono-num">
-                        {entry.businessesOwned.toLocaleString()}
+                        {entry.businessesOwned.toLocaleString('en-US')}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono-num text-emerald-400">
+                      <td className="py-3 px-3 text-right font-mono-num text-[var(--status-positive)]">
                         {formatRate(entry.incomePerSec)}
                       </td>
                       <td className="py-3 px-3 text-right font-mono-num font-semibold">
-                        {formatCurrency(entry.netWorth)}
+                        <NumberDisplay value={entry.netWorth} inspectable />
                       </td>
-                      <td className="py-3 px-4 text-right font-mono-num text-amber-400">
+                      <td className="py-3 px-4 text-right font-mono-num text-[var(--accent-gold)]">
                         {entry.prestigePoints}
                       </td>
                     </tr>
@@ -1129,26 +1129,28 @@ export function MultiplayerView({
               </table>
             </div>
           )}
-        </section>
+        </SectionCard>
       )}
 
       {/* SUB-TAB 3: FIRESTORE ALLIANCES & REAL-TIME CHAT */}
       {subTab === 'alliances' && (
         <div className="space-y-5">
           {!isVerifiedSignedIn ? (
-            <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-8 text-center text-sm text-slate-400">
-              Sign in with a verified Firebase account to found or join cooperative alliances.
-            </div>
+            <EmptyState
+              icon={<Handshake className="w-5 h-5" />}
+              title="Alliances & Co-op"
+              description="Sign in with a verified Firebase account to found or join cooperative alliances."
+            />
           ) : !currentAlliance ? (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              <section className="lg:col-span-5 rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 space-y-4">
-                <h2 className="font-display text-base font-semibold text-white flex items-center gap-2">
-                  <Handshake className="w-4 h-4 text-amber-400" aria-hidden="true" />
-                  <span>Found New Alliance</span>
-                </h2>
+              <SectionCard
+                className="lg:col-span-5"
+                title="Found New Alliance"
+                contentClassName="space-y-4"
+              >
                 <form onSubmit={handleCreateAlliance} className="space-y-3">
                   <div>
-                    <label htmlFor="ally-name" className="block text-xs text-slate-300 mb-1">
+                    <label htmlFor="ally-name" className="block text-xs text-[var(--text-secondary)] mb-1">
                       Alliance Name
                     </label>
                     <input
@@ -1161,11 +1163,11 @@ export function MultiplayerView({
                       placeholder="Atlantic Trade Guild"
                       value={allianceName}
                       onChange={(e) => setAllianceName(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg bg-[#0A1222] border border-slate-800 text-sm text-white"
+                      className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60"
                     />
                   </div>
                   <div>
-                    <label htmlFor="ally-tag" className="block text-xs text-slate-300 mb-1">
+                    <label htmlFor="ally-tag" className="block text-xs text-[var(--text-secondary)] mb-1">
                       Tag (2–5 chars)
                     </label>
                     <input
@@ -1178,11 +1180,11 @@ export function MultiplayerView({
                       placeholder="ATG"
                       value={allianceTag}
                       onChange={(e) => setAllianceTag(e.target.value.toUpperCase())}
-                      className="w-full px-3 py-2 rounded-lg bg-[#0A1222] border border-slate-800 text-sm font-mono-num text-white uppercase"
+                      className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-subtle)] text-sm font-mono-num text-[var(--text-primary)] uppercase placeholder:text-[var(--text-secondary)]/60"
                     />
                   </div>
                   <div>
-                    <label htmlFor="ally-desc" className="block text-xs text-slate-300 mb-1">
+                    <label htmlFor="ally-desc" className="block text-xs text-[var(--text-secondary)] mb-1">
                       Charter Summary
                     </label>
                     <input
@@ -1192,42 +1194,45 @@ export function MultiplayerView({
                       placeholder="Cooperating across global markets"
                       value={allianceDesc}
                       onChange={(e) => setAllianceDesc(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg bg-[#0A1222] border border-slate-800 text-sm text-white"
+                      className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60"
                     />
                   </div>
                   <button
                     type="submit"
                     data-testid="mp-create-alliance-btn"
                     disabled={busyAction === 'create_alliance'}
-                    className="w-full py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 text-xs font-bold cursor-pointer"
+                    className="w-full min-h-[40px] py-2 rounded-lg bg-[var(--accent-emerald)] hover:bg-[#2FD8A6] disabled:opacity-60 text-[#080F20] text-xs font-bold cursor-pointer"
                   >
                     Create Alliance
                   </button>
                 </form>
-              </section>
+              </SectionCard>
 
-              <section className="lg:col-span-7 rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 space-y-4">
-                <h2 className="font-display text-base font-semibold text-white flex items-center gap-2">
-                  <Users className="w-4 h-4 text-blue-400" aria-hidden="true" />
-                  <span>Active Alliances ({alliances.length})</span>
-                </h2>
+              <SectionCard
+                className="lg:col-span-7"
+                title={`Active Alliances (${alliances.length})`}
+              >
                 {alliances.length === 0 ? (
-                  <p className="text-sm text-slate-400 py-6 text-center">
-                    No alliances created yet. Found the first alliance on the left.
-                  </p>
+                  <EmptyState
+                    icon={<Users className="w-5 h-5" />}
+                    title="No Alliances Created Yet"
+                    description="Found the first cooperative alliance using the form on the left."
+                  />
                 ) : (
                   <div className="space-y-3">
                     {alliances.map((ally) => (
                       <div
                         key={ally.id}
-                        className="rounded-lg border border-slate-800 bg-[#0A1222] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                       >
                         <div className="min-w-0">
-                          <div className="font-semibold text-white text-sm">
+                          <div className="font-semibold text-[var(--text-primary)] text-sm">
                             [{ally.tag}] {ally.name}
                           </div>
-                          <p className="text-xs text-slate-400 truncate mt-0.5">{ally.description}</p>
-                          <div className="font-mono-num text-[11px] text-slate-300 mt-1">
+                          <p className="text-xs text-[var(--text-secondary)] truncate mt-0.5">
+                            {ally.description}
+                          </p>
+                          <div className="font-mono-num text-[11px] text-[var(--text-secondary)] mt-1">
                             {ally.memberCount} / 25 members
                           </div>
                         </div>
@@ -1236,7 +1241,7 @@ export function MultiplayerView({
                           data-testid={`mp-join-alliance-${ally.tag}`}
                           disabled={ally.memberCount >= 25 || busyAction === `join_${ally.id}`}
                           onClick={() => handleJoinAlliance(ally)}
-                          className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                          className="min-h-[38px] px-3.5 py-2 rounded-lg bg-[var(--accent-blue)] hover:bg-[#52B6F6] disabled:bg-[var(--surface-card)] disabled:text-[var(--text-secondary)]/60 text-[#080F20] text-xs font-bold cursor-pointer whitespace-nowrap"
                         >
                           Join Alliance
                         </button>
@@ -1244,94 +1249,101 @@ export function MultiplayerView({
                     ))}
                   </div>
                 )}
-              </section>
+              </SectionCard>
             </div>
           ) : (
             <div className="space-y-5">
-              <section className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <SectionCard contentClassName="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
-                  <div className="text-xs font-mono-num text-amber-400 font-semibold">
+                  <div className="text-xs font-mono-num text-[var(--accent-gold)] font-semibold">
                     COOPERATIVE ALLIANCE · {currentAlliance.memberCount} / 25 MEMBERS
                   </div>
-                  <h2 className="font-display text-xl font-bold text-white">
+                  <h2 className="font-display text-xl font-bold text-[var(--text-primary)]">
                     [{currentAlliance.tag}] {currentAlliance.name}
                   </h2>
-                  <p className="text-xs text-slate-300">{currentAlliance.description}</p>
+                  <p className="text-xs text-[var(--text-secondary)]">{currentAlliance.description}</p>
                 </div>
 
                 <button
                   type="button"
                   data-testid="mp-leave-alliance-btn"
                   disabled={busyAction === 'leave_alliance'}
-                  onClick={handleLeaveAlliance}
-                  className="px-3.5 py-2 rounded-lg border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-semibold cursor-pointer shrink-0"
+                  onClick={() => setConfirmLeaveAlliance(true)}
+                  className="min-h-[38px] px-3.5 py-2 rounded-lg border border-[#F16B75]/40 bg-[#F16B75]/12 hover:bg-[#F16B75]/22 text-[#F68D95] text-xs font-semibold cursor-pointer shrink-0"
                 >
                   Leave Alliance
                 </button>
-              </section>
+              </SectionCard>
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                <section className="lg:col-span-5 rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 space-y-3">
-                  <h3 className="font-display text-sm font-semibold text-white">
-                    Roster ({allianceMembers.length})
-                  </h3>
-                  <div className="divide-y divide-slate-800/70">
+                <SectionCard
+                  className="lg:col-span-5"
+                  title={`Roster (${allianceMembers.length})`}
+                >
+                  <div className="divide-y divide-[var(--border-subtle)]">
                     {allianceMembers.map((m) => (
                       <div key={m.userId} className="py-2 flex items-center justify-between text-xs">
-                        <span className="font-semibold text-white">{m.username}</span>
-                        <span className="capitalize text-amber-300">{m.role}</span>
+                        <span className="font-semibold text-[var(--text-primary)]">{m.username}</span>
+                        <span className="capitalize text-[var(--accent-gold)]">{m.role}</span>
                       </div>
                     ))}
                   </div>
-                </section>
+                </SectionCard>
 
-                <section className="lg:col-span-7 rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 flex flex-col gap-3">
-                  <h3 className="font-display text-sm font-semibold text-white">
-                    Live Firestore Alliance Chat
-                  </h3>
+                <SectionCard
+                  className="lg:col-span-7"
+                  title="Live Firestore Alliance Chat"
+                  contentClassName="flex flex-col gap-3"
+                >
                   <div
                     data-testid="mp-alliance-chat-log"
-                    className="h-72 overflow-y-auto rounded-lg bg-[#0A1222] border border-slate-800 p-3 space-y-2.5"
+                    className="h-72 overflow-y-auto rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-subtle)] p-3 space-y-2.5"
                   >
                     {allianceMessages.length === 0 ? (
-                      <p className="text-xs text-slate-500 text-center py-6">
+                      <p className="text-xs text-[var(--text-secondary)] text-center py-6">
                         No messages yet. Say hello to your alliance.
                       </p>
                     ) : (
                       allianceMessages.map((entry) => (
                         <div key={entry.id} className="text-xs space-y-0.5">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-blue-300">{entry.username}</span>
-                            <span className="font-mono-num text-[10px] text-slate-500">
+                            <span className="font-semibold text-[var(--accent-blue)]">
+                              {entry.username}
+                            </span>
+                            <span className="font-mono-num text-[10px] text-[var(--text-secondary)]">
                               {new Date(entry.createdAtMs).toLocaleTimeString()}
                             </span>
                           </div>
-                          <p className="text-slate-200 break-words">{entry.text}</p>
+                          <p className="text-[var(--text-primary)] break-words">{entry.text}</p>
                         </div>
                       ))
                     )}
                   </div>
                   <form onSubmit={handleSendChat} className="flex items-center gap-2">
+                    <label htmlFor="mp-chat-input" className="sr-only">
+                      Alliance chat message
+                    </label>
                     <input
+                      id="mp-chat-input"
                       type="text"
                       data-testid="mp-chat-input"
                       maxLength={280}
                       placeholder="Coordinate strategies with alliance members..."
                       value={chatInput}
                       onChange={(e) => setChatInput(e.target.value)}
-                      className="flex-1 px-3 py-2 rounded-lg bg-[#0A1222] border border-slate-800 text-xs text-white placeholder-slate-500"
+                      className="flex-1 min-h-[38px] px-3 py-2 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60"
                     />
                     <button
                       type="submit"
                       data-testid="mp-chat-send"
                       disabled={busyAction === 'send_chat' || !chatInput.trim()}
-                      className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
+                      className="min-h-[38px] px-3.5 py-2 rounded-lg bg-[var(--accent-blue)] hover:bg-[#52B6F6] disabled:bg-[var(--bg-secondary)] disabled:text-[var(--text-secondary)]/60 text-[#080F20] text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
                     >
                       <Send className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Send</span>
                     </button>
                   </form>
-                </section>
+                </SectionCard>
               </div>
             </div>
           )}
@@ -1340,75 +1352,83 @@ export function MultiplayerView({
 
       {/* SUB-TAB 4: FIRESTORE FRIENDS */}
       {subTab === 'social' && (
-        <section className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 space-y-4">
-          <h2 className="font-display text-base font-semibold text-white flex items-center gap-2">
-            <UserPlus className="w-4 h-4 text-blue-400" aria-hidden="true" />
-            <span>Friends &amp; Invitations</span>
-          </h2>
-
+        <SectionCard
+          title="Friends & Invitations"
+          contentClassName="space-y-4"
+        >
           {!isVerifiedSignedIn ? (
-            <p className="text-sm text-slate-400 py-4">
-              Sign in with a verified Firebase account to add friends by username and manage invitations.
-            </p>
+            <EmptyState
+              icon={<UserPlus className="w-5 h-5" />}
+              title="Friends & Social Network"
+              description="Sign in with a verified Firebase account to add friends by username and manage invitations."
+            />
           ) : (
             <>
-              <form onSubmit={handleFriendRequest} className="flex items-center gap-2 max-w-md">
+              <form onSubmit={handleFriendRequest} className="flex flex-wrap items-center gap-2 max-w-md">
+                <label htmlFor="mp-friend-username" className="sr-only">
+                  Friend username
+                </label>
                 <input
+                  id="mp-friend-username"
                   type="text"
                   data-testid="mp-friend-username"
                   placeholder="Add player by exact username..."
                   value={friendUsername}
                   onChange={(e) => setFriendUsername(e.target.value)}
-                  className="flex-1 px-3 py-2 rounded-lg bg-[#0A1222] border border-slate-800 text-xs text-white placeholder-slate-500"
+                  className="flex-1 min-w-[200px] min-h-[38px] px-3 py-2 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60"
                 />
                 <button
                   type="submit"
                   data-testid="mp-friend-send-btn"
                   disabled={!friendUsername.trim() || busyAction === 'friend_req'}
-                  className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                  className="min-h-[38px] px-3.5 py-2 rounded-lg bg-[var(--accent-blue)] hover:bg-[#52B6F6] disabled:bg-[var(--bg-secondary)] disabled:text-[var(--text-secondary)]/60 text-[#080F20] text-xs font-bold cursor-pointer whitespace-nowrap"
                 >
                   Send Invite
                 </button>
               </form>
 
               {friendRequests.length === 0 ? (
-                <p className="text-xs text-slate-400 py-4">
-                  No friend requests or connections yet.
-                </p>
+                <EmptyState
+                  icon={<UserPlus className="w-5 h-5" />}
+                  title="No Friend Connections Yet"
+                  description="Send an invite by entering another player's exact username above."
+                />
               ) : (
-                <div className="divide-y divide-slate-800/70">
+                <div className="divide-y divide-[var(--border-subtle)]">
                   {friendRequests.map((fr) => {
                     const peerName =
                       fr.direction === 'incoming' ? fr.fromUsername : fr.toUsername;
                     return (
-                      <div key={fr.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
-                        <div className="font-semibold text-white">{peerName}</div>
+                      <div key={fr.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="font-semibold text-[var(--text-primary)] min-w-0 truncate">
+                          {peerName}
+                        </div>
                         {fr.status === 'pending' && fr.direction === 'incoming' ? (
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => handleFriendRespond(fr.id, true)}
-                              className="px-2.5 py-1 rounded bg-emerald-500 text-slate-950 font-bold cursor-pointer inline-flex items-center gap-1"
+                              className="px-2.5 py-1.5 rounded-lg bg-[var(--accent-emerald)] text-[#080F20] font-bold cursor-pointer inline-flex items-center gap-1"
                             >
                               <Check className="w-3 h-3" /> Accept
                             </button>
                             <button
                               type="button"
                               onClick={() => handleFriendRespond(fr.id, false)}
-                              className="px-2.5 py-1 rounded bg-slate-800 text-slate-300 cursor-pointer"
+                              className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                             >
                               Decline
                             </button>
                           </div>
                         ) : fr.status === 'pending' ? (
-                          <span className="text-amber-400 text-[11px]">Pending Approval</span>
+                          <StatusBadge label="Pending Approval" tone="warning" />
                         ) : (
                           <div className="flex items-center gap-3">
-                            <span className="text-emerald-400 font-semibold">Connected</span>
+                            <StatusBadge label="Connected" tone="positive" />
                             <button
                               type="button"
                               onClick={() => handleFriendRespond(fr.id, false)}
-                              className="text-slate-400 hover:text-rose-300 cursor-pointer"
+                              className="text-[var(--text-secondary)] hover:text-[var(--status-negative)] cursor-pointer"
                             >
                               Remove
                             </button>
@@ -1421,35 +1441,38 @@ export function MultiplayerView({
               )}
             </>
           )}
-        </section>
+        </SectionCard>
       )}
 
       {/* SUB-TAB 5: ACCOUNT & CLOUD SAVE SECURITY */}
       {subTab === 'account' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <section className="lg:col-span-6 rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 space-y-4">
-            <h2 className="font-display text-base font-semibold text-white">
-              Account &amp; Profile Settings
-            </h2>
-
+          <SectionCard
+            className="lg:col-span-6"
+            title="Account & Profile Settings"
+            contentClassName="space-y-4"
+          >
             {!isVerifiedSignedIn || !fb.profile ? (
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-[var(--text-secondary)]">
                 Sign in with a verified Firebase account to manage your online identity and Cloud Firestore profile.
               </p>
             ) : (
               <>
-                <div className="rounded-lg bg-[#0A1222] border border-slate-800 p-3 space-y-1 text-xs">
-                  <div className="text-slate-400">
-                    Username: <span className="font-mono-num font-semibold text-white">{fb.profile.username}</span>
+                <div className="rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-subtle)] p-3.5 space-y-1 text-xs">
+                  <div className="text-[var(--text-secondary)]">
+                    Username:{' '}
+                    <span className="font-mono-num font-semibold text-[var(--text-primary)]">
+                      {fb.profile.username}
+                    </span>
                   </div>
-                  <div className="text-slate-400">
-                    Email: <span className="text-slate-200">{fb.user?.email}</span>
+                  <div className="text-[var(--text-secondary)]">
+                    Email: <span className="text-[var(--text-primary)]">{fb.user?.email}</span>
                   </div>
                 </div>
 
                 <form onSubmit={handleUpdateCompany} className="space-y-3">
                   <div>
-                    <label htmlFor="mp-edit-displayname" className="block text-xs text-slate-300 mb-1">
+                    <label htmlFor="mp-edit-displayname" className="block text-xs text-[var(--text-secondary)] mb-1">
                       Display Name
                     </label>
                     <input
@@ -1459,11 +1482,11 @@ export function MultiplayerView({
                       maxLength={40}
                       value={editDisplayName}
                       onChange={(e) => setEditDisplayName(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg bg-[#0A1222] border border-slate-800 text-xs text-white"
+                      className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
                     />
                   </div>
                   <div>
-                    <label htmlFor="mp-edit-company" className="block text-xs text-slate-300 mb-1">
+                    <label htmlFor="mp-edit-company" className="block text-xs text-[var(--text-secondary)] mb-1">
                       Corporation Name
                     </label>
                     <input
@@ -1473,24 +1496,24 @@ export function MultiplayerView({
                       maxLength={40}
                       value={editCompanyName}
                       onChange={(e) => setEditCompanyName(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg bg-[#0A1222] border border-slate-800 text-xs text-white"
+                      className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={busyAction === 'update_profile'}
-                    className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer"
+                    className="min-h-[38px] px-4 py-2 rounded-lg bg-[var(--accent-blue)] hover:bg-[#52B6F6] text-[#080F20] text-xs font-bold cursor-pointer"
                   >
                     Save Profile Changes
                   </button>
                 </form>
 
                 {fb.user?.providerData.some((p) => p.providerId === 'password') && (
-                  <div className="pt-3 border-t border-slate-800/80">
+                  <div className="pt-3 border-t border-[var(--border-subtle)]">
                     <button
                       type="button"
                       onClick={handleSendProfilePasswordReset}
-                      className="w-full py-2 px-3 rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-800 text-xs font-semibold text-white cursor-pointer inline-flex items-center justify-center gap-2"
+                      className="w-full min-h-[38px] py-2 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:border-[var(--accent-blue)] text-xs font-semibold text-[var(--text-primary)] cursor-pointer inline-flex items-center justify-center gap-2"
                     >
                       <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Send Password Reset Email</span>
@@ -1499,14 +1522,15 @@ export function MultiplayerView({
                 )}
               </>
             )}
-          </section>
+          </SectionCard>
 
-          <section className="lg:col-span-6 rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 space-y-4">
-            <h2 className="font-display text-base font-semibold text-white">
-              Cloud Save &amp; Backup Portability
-            </h2>
-            <p className="text-xs text-slate-300 leading-relaxed">
-              Your local <code className="text-emerald-300">business_empire_v2</code> save always stays active. When signed in, your full empire state also syncs to Cloud Firestore with monotonic revision locking so an older browser never silently overwrites newer cloud progress.
+          <SectionCard
+            className="lg:col-span-6"
+            title="Cloud Save & Backup Portability"
+            contentClassName="space-y-4"
+          >
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              Your local <code className="text-[var(--accent-emerald)]">business_empire_v2</code> save always stays active. When signed in, your full empire state also syncs to Cloud Firestore with monotonic revision locking so an older browser never silently overwrites newer cloud progress.
             </p>
             <div className="flex flex-wrap gap-2">
               {isVerifiedSignedIn && (
@@ -1515,7 +1539,7 @@ export function MultiplayerView({
                     type="button"
                     disabled={fb.syncStatus === 'syncing' || !fb.networkOnline}
                     onClick={handleCloudSync}
-                    className="px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer"
+                    className="min-h-[38px] px-3.5 py-2 rounded-lg bg-[var(--accent-emerald)] hover:bg-[#2FD8A6] text-[#080F20] text-xs font-bold cursor-pointer"
                   >
                     Push Save to Cloud
                   </button>
@@ -1523,7 +1547,7 @@ export function MultiplayerView({
                     type="button"
                     disabled={fb.syncStatus === 'syncing' || !fb.networkOnline}
                     onClick={() => void fb.restoreCloudSave()}
-                    className="px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white cursor-pointer"
+                    className="min-h-[38px] px-3.5 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:border-[var(--accent-blue)] text-xs font-semibold text-[var(--text-primary)] cursor-pointer"
                   >
                     Restore From Cloud
                   </button>
@@ -1533,14 +1557,59 @@ export function MultiplayerView({
                 type="button"
                 data-testid="mp-export-account"
                 onClick={handleExportLocalSave}
-                className="px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-800 text-xs font-semibold text-white cursor-pointer inline-flex items-center gap-2"
+                className="min-h-[38px] px-3.5 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:border-[var(--accent-blue)] text-xs font-semibold text-[var(--text-primary)] cursor-pointer inline-flex items-center gap-2"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Export Save JSON</span>
               </button>
             </div>
-          </section>
+          </SectionCard>
         </div>
+      )}
+
+      {/* Confirm Leave Alliance */}
+      {confirmLeaveAlliance && currentAlliance && (
+        <ConfirmDialog
+          title={`Leave [${currentAlliance.tag}] ${currentAlliance.name}?`}
+          titleId="leave-alliance-dialog-title"
+          subtitle={
+            currentAlliance.memberCount <= 1
+              ? 'You are the last member — leaving will disband this alliance'
+              : 'Remove your corporation from this cooperative alliance'
+          }
+          testId="confirm-leave-alliance-dialog"
+          onClose={() => setConfirmLeaveAlliance(false)}
+          accentBorderClass="border-[#F16B75]/45"
+          icon={
+            <div className="w-11 h-11 rounded-xl bg-[#F16B75]/14 border border-[#F16B75]/35 flex items-center justify-center text-[var(--status-negative)]">
+              <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+            </div>
+          }
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setConfirmLeaveAlliance(false)}
+                className="min-h-[42px] px-4 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--bg-secondary)] text-[var(--text-primary)] text-xs font-semibold cursor-pointer"
+              >
+                Stay in Alliance
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-leave-alliance-btn"
+                disabled={busyAction === 'leave_alliance'}
+                onClick={handleLeaveAlliance}
+                className="min-h-[42px] px-4 py-2 rounded-lg bg-[var(--status-negative)] hover:bg-[#F5828B] text-[#080F20] text-xs font-bold cursor-pointer"
+              >
+                Leave Alliance
+              </button>
+            </>
+          }
+        >
+          <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+            You will lose access to alliance chat and member roster until you join or found another alliance.
+          </p>
+        </ConfirmDialog>
       )}
     </div>
   );

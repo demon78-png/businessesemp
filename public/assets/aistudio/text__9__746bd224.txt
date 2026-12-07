@@ -1,0 +1,119 @@
+BUSINESS EMPIRE — HOLD TO BUY FEATURE
+
+You are working on my existing Business Empire game.
+
+Your task is to implement a polished Hold to Buy feature that allows players to press and hold a purchase button to continuously buy businesses or upgrades.
+
+1. Inspect Before Editing
+
+- Inspect the existing repository and identify the current purchasing system.
+- Locate business purchase buttons, upgrade buttons, quantity selectors and their purchase handlers.
+- Understand the existing economy calculations and affordability checks.
+- Reuse the existing purchase logic wherever possible.
+- Do not rebuild the game or replace its architecture.
+
+2. Hold to Buy Behaviour
+
+Implement the following interaction:
+
+- A quick tap performs one purchase.
+- Holding the purchase button continuously purchases the selected item.
+- Purchases repeat automatically while the button remains pressed.
+- Stop purchasing immediately when the player releases the button.
+- Stop when the player cannot afford another purchase.
+- Stop when the item reaches its ownership or purchase limit.
+- Stop when the player navigates away from the screen.
+- Prevent purchases from continuing after the player releases the button, switches tabs or closes a modal.
+
+3. Purchase Speed
+
+Use a balanced repeat system:
+
+- Initial press: purchase immediately.
+- Initial delay: approximately 350 milliseconds.
+- Repeat interval: approximately 120 milliseconds.
+- Keep purchase speed consistent and avoid excessive processing.
+
+Make these values configurable in one place.
+
+4. Compatibility
+
+The feature must work with:
+
+- Buy 1.
+- Buy 10.
+- Buy 100, if supported.
+- Buy Max.
+- Businesses.
+- Upgrades.
+- Other existing purchasable items where appropriate.
+
+Respect the currently selected purchase quantity. Do not accidentally turn Buy 10 into repeated Buy 1 purchases.
+
+5. Visual Design
+
+Follow the existing Business Empire 2.0 hybrid premium corporate/futuristic design.
+
+Add:
+
+- A subtle pressed-state animation.
+- A purchase progress or hold indicator.
+- Clear feedback when a purchase succeeds.
+- A disabled appearance when the player cannot afford the next purchase.
+- Mobile-friendly touch feedback.
+- Desktop mouse support.
+
+Keep animations smooth and restrained.
+
+6. Technical Requirements
+
+- Support mouse, touch and pointer interactions.
+- Handle pointer release outside the button.
+- Handle pointer cancellation and lost pointer capture.
+- Prevent accidental text selection and unwanted browser long-press behaviour on the purchase control.
+- Clean up all timers and event listeners.
+- Prevent duplicate purchase loops.
+- Prevent stale state from causing overspending.
+- Use the game's authoritative purchase validation.
+- Do not use display-formatted currency values in calculations.
+- Preserve save compatibility and all existing game functionality.
+
+7. Testing
+
+Test the following scenarios:
+
+1. Quick tap buys exactly once.
+2. Holding buys repeatedly.
+3. Releasing stops purchases immediately.
+4. Holding without enough money stops correctly.
+5. Buy 10 respects the selected quantity.
+6. Buy Max remains compatible.
+7. Holding does not cause negative balances or duplicate transactions.
+8. Switching tabs stops the hold operation.
+9. Closing a purchase modal stops the hold operation.
+10. Works on Android touchscreens and desktop mouse input.
+
+Run the existing TypeScript checks, configured tests and production build.
+
+Do not claim tests passed unless they were actually executed successfully.
+
+8. Preservation Rules
+
+- Do not remove existing features.
+- Do not change business prices, income rates or balancing.
+- Do not modify unrelated game systems.
+- Preserve Firebase and multiplayer functionality.
+- Preserve offline earnings and save compatibility.
+- Avoid unnecessary changes to existing components.
+
+9. Completion
+
+After implementation, provide:
+
+- Summary of the feature.
+- Files changed.
+- How the hold interaction works.
+- Tests performed and their actual results.
+- Any remaining issues.
+
+Implement only this feature. Do not begin another milestone or unrelated redesign without my approval.

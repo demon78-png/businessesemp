@@ -3,6 +3,14 @@ import { Check, Lock, Sparkles } from 'lucide-react';
 import { ORIGINAL_UPGRADES, getBusinessById } from '../game/catalog';
 import { formatCurrency } from '../game/formulas';
 import type { GameState, UpgradeDefinition } from '../types/game';
+import {
+  EmptyState,
+  HoldToBuyButton,
+  NumberDisplay,
+  PageHeader,
+  SectionCard,
+  StatusBadge,
+} from './ui';
 
 interface UpgradeRowProps {
   upgrade: UpgradeDefinition;
@@ -10,7 +18,7 @@ interface UpgradeRowProps {
   requirementMet: boolean;
   requirementLabel: string | null;
   affordable: boolean;
-  onBuy: (upgradeId: string) => void;
+  onBuy: (upgradeId: string) => boolean | void;
 }
 
 const UpgradeRow = React.memo(function UpgradeRow({
@@ -23,23 +31,34 @@ const UpgradeRow = React.memo(function UpgradeRow({
 }: UpgradeRowProps) {
   const canBuy = !purchased && requirementMet && affordable;
 
+  const categoryLabel = upgrade.kind.startsWith('click')
+    ? 'Manual Click'
+    : upgrade.kind === 'global_multiplier'
+      ? 'Empire-Wide'
+      : 'Industry Boost';
+
   return (
     <article
       data-testid={`upgrade-card-${upgrade.id}`}
-      className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
     >
-      <div className="space-y-1 min-w-0">
+      <div className="space-y-1.5 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
-          <h3 className="font-display text-base font-semibold text-white">
+          <h3 className="font-display text-base font-semibold text-[var(--text-primary)]">
             {upgrade.name}
           </h3>
-          <span className="text-xs text-slate-400">
-            · {upgrade.kind.startsWith('click') ? 'Manual Click' : upgrade.kind === 'global_multiplier' ? 'Empire-Wide' : 'Industry Boost'}
-          </span>
+          <StatusBadge
+            label={categoryLabel}
+            tone={upgrade.kind === 'global_multiplier' ? 'gold' : upgrade.kind.startsWith('click') ? 'info' : 'neutral'}
+          />
         </div>
-        <p className="text-sm text-slate-300">{upgrade.description}</p>
+        <p className="text-sm text-[var(--text-secondary)] leading-relaxed">{upgrade.description}</p>
         {requirementLabel && !purchased && (
-          <p className={`text-xs ${requirementMet ? 'text-slate-400' : 'text-amber-400'}`}>
+          <p
+            className={`text-xs ${
+              requirementMet ? 'text-[var(--text-secondary)]' : 'text-[var(--status-warning)]'
+            }`}
+          >
             {requirementLabel}
           </p>
         )}
@@ -47,30 +66,35 @@ const UpgradeRow = React.memo(function UpgradeRow({
 
       <div className="shrink-0">
         {purchased ? (
-          <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-sm font-semibold whitespace-nowrap">
-            <Check className="w-4 h-4" aria-hidden="true" />
-            <span>Purchased</span>
-          </span>
+          <StatusBadge
+            label="Purchased"
+            tone="positive"
+            icon={<Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+            className="px-3.5 py-2 text-xs font-semibold"
+          />
         ) : !requirementMet ? (
-          <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-800/70 text-slate-400 border border-slate-700/50 text-sm font-medium whitespace-nowrap">
-            <Lock className="w-4 h-4" aria-hidden="true" />
-            <span>Locked</span>
-          </span>
+          <StatusBadge
+            label="Locked"
+            tone="neutral"
+            icon={<Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+            className="px-3.5 py-2 text-xs font-semibold"
+          />
         ) : (
-          <button
-            type="button"
+          <HoldToBuyButton
             disabled={!canBuy}
-            onClick={() => onBuy(upgrade.id)}
+            onPurchase={() => onBuy(upgrade.id)}
             data-testid={`buy-upgrade-${upgrade.id}`}
-            className={`min-h-[42px] px-4 py-2 rounded-lg text-sm font-semibold font-mono-num transition-colors whitespace-nowrap flex items-center gap-2 ${
+            className={`min-h-[42px] px-4 py-2 rounded-lg text-sm font-bold font-mono-num transition-colors whitespace-nowrap flex items-center justify-center gap-2 ${
               canBuy
-                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
-                : 'bg-slate-800/70 text-slate-500 border border-slate-700/50 cursor-not-allowed'
+                ? 'bg-[var(--accent-emerald)] hover:bg-[#22DFA6] text-[#080F20] cursor-pointer'
+                : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border-subtle)] cursor-not-allowed'
             }`}
           >
-            <Sparkles className="w-4 h-4" aria-hidden="true" />
-            <span>Buy · {formatCurrency(upgrade.cost)}</span>
-          </button>
+            <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>
+              Buy · <NumberDisplay value={upgrade.cost} />
+            </span>
+          </HoldToBuyButton>
         )}
       </div>
     </article>
@@ -79,13 +103,15 @@ const UpgradeRow = React.memo(function UpgradeRow({
 
 interface UpgradesViewProps {
   state: GameState;
-  onBuyUpgrade: (upgradeId: string) => void;
+  onBuyUpgrade: (upgradeId: string) => boolean | void;
 }
 
 export function UpgradesView({ state, onBuyUpgrade }: UpgradesViewProps) {
   const [filter, setFilter] = useState<'available' | 'purchased' | 'all'>('available');
 
   const purchasedCount = ORIGINAL_UPGRADES.filter((u) => state.upgrades[u.id]).length;
+  const totalCount = ORIGINAL_UPGRADES.length;
+  const completionPct = Math.round((purchasedCount / Math.max(1, totalCount)) * 100);
 
   const visibleUpgrades = ORIGINAL_UPGRADES.filter((u) => {
     const isPurchased = Boolean(state.upgrades[u.id]);
@@ -95,51 +121,71 @@ export function UpgradesView({ state, onBuyUpgrade }: UpgradesViewProps) {
   });
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-white">Upgrades</h1>
-          <p className="text-sm text-slate-400 mt-0.5">
-            {purchasedCount} of {ORIGINAL_UPGRADES.length} global and operational upgrades active
-          </p>
-        </div>
+    <div className="space-y-6 animate-view-enter">
+      <PageHeader
+        title="Upgrades"
+        subtitle={`${purchasedCount} of ${totalCount} global and operational upgrades active across this run.`}
+        actions={
+          <div
+            role="group"
+            aria-label="Filter upgrades"
+            className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--surface-card)] border border-[var(--border-subtle)] self-start sm:self-auto"
+          >
+            {(['available', 'purchased', 'all'] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setFilter(tab)}
+                aria-pressed={filter === tab}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold capitalize transition-colors cursor-pointer whitespace-nowrap ${
+                  filter === tab
+                    ? 'bg-[var(--accent-blue)] text-[#080F20]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]'
+                }`}
+              >
+                {tab}
+              </button>
+            ))}
+          </div>
+        }
+      />
 
-        <div
-          role="group"
-          aria-label="Filter upgrades"
-          className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#0F192D] border border-slate-800 self-start sm:self-auto"
-        >
-          {(['available', 'purchased', 'all'] as const).map((tab) => (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => setFilter(tab)}
-              aria-pressed={filter === tab}
-              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold capitalize transition-colors cursor-pointer whitespace-nowrap ${
-                filter === tab
-                  ? 'bg-blue-600 text-white'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              {tab}
-            </button>
-          ))}
+      <SectionCard contentClassName="space-y-2.5">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="text-[var(--text-secondary)] font-medium">Run Upgrade Completion</span>
+          <span className="font-mono-num font-semibold text-[var(--text-primary)]">
+            {purchasedCount} / {totalCount} ({completionPct}%)
+          </span>
         </div>
-      </div>
+        <div
+          role="progressbar"
+          aria-label="Run upgrade completion"
+          aria-valuenow={completionPct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          className="w-full h-2.5 rounded-full bg-[var(--bg-secondary)] border border-[var(--border-subtle)] overflow-hidden"
+        >
+          <div
+            className="h-full bg-[var(--accent-emerald)] transition-all duration-300"
+            style={{ width: `${completionPct}%` }}
+          />
+        </div>
+      </SectionCard>
 
       {visibleUpgrades.length === 0 ? (
-        <div className="rounded-xl border border-slate-800/80 bg-[#0F192D] p-8 text-center space-y-2">
-          <p className="text-base font-semibold text-white">
-            {filter === 'available'
+        <EmptyState
+          icon={<Sparkles className="w-5 h-5" />}
+          title={
+            filter === 'available'
               ? 'All upgrades purchased for this run'
-              : 'No upgrades purchased yet'}
-          </p>
-          <p className="text-sm text-slate-400">
-            {filter === 'available'
-              ? 'Consider prestiging once eligible to reset and scale with permanent multipliers.'
-              : 'Earn cash from clicking or businesses to unlock your first operational upgrade.'}
-          </p>
-        </div>
+              : 'No upgrades purchased yet'
+          }
+          description={
+            filter === 'available'
+              ? `Next milestone: Prestige to reset and scale with permanent multipliers (${formatCurrency(state.runEarnings)} earned this run).`
+              : 'Earn cash from manual deals or operating businesses to unlock your first operational upgrade.'
+          }
+        />
       ) : (
         <div className="space-y-3">
           {visibleUpgrades.map((upg) => {

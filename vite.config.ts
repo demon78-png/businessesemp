@@ -26,8 +26,8 @@ export default defineConfig(() => {
           short_name: 'Biz Empire',
           description:
             'Build and scale a global business empire from a local lemonade stand to an international conglomerate.',
-          theme_color: '#070D19',
-          background_color: '#070D19',
+          theme_color: '#080F20',
+          background_color: '#080F20',
           display: 'standalone',
           start_url: '/',
           scope: '/',
@@ -57,6 +57,11 @@ export default defineConfig(() => {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           navigateFallbackDenylist: [/^\/api\//, /^\/ws/],
           runtimeCaching: [
+            {
+              urlPattern:
+                /^https:\/\/(firestore|identitytoolkit|securetoken)\.googleapis\.com\/.*/i,
+              handler: 'NetworkOnly',
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
@@ -112,9 +117,13 @@ export default defineConfig(() => {
       },
     ],
     resolve: {
+      dedupe: ['react', 'react-dom'],
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
       },
+    },
+    optimizeDeps: {
+      include: ['react', 'react-dom', 'motion/react', 'lucide-react'],
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.

@@ -1,21 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import {
-  BarChart3,
-  Briefcase,
-  Building2,
-  Crown,
-  FlaskConical,
-  Globe,
-  Landmark,
-  Menu,
-  Save,
-  Settings,
-  Sparkles,
-  Swords,
-  Users,
-  UsersRound,
-  X,
-} from 'lucide-react';
+import { MotionConfig } from 'motion/react';
+import { Crown } from 'lucide-react';
 import {
   acknowledgeConglomerateVictory,
   acquireRivalConglomerate,
@@ -96,8 +81,12 @@ import {
   ResetConfirmModal,
 } from './components/Modals';
 import { PageSkeleton } from './components/PageSkeleton';
-import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { DesktopSidebar } from './components/shell/DesktopSidebar';
+import { MobileBottomNavigation } from './components/shell/MobileBottomNavigation';
+import { MobileMoreDrawer } from './components/shell/MobileMoreDrawer';
+import { TopHud } from './components/shell/TopHud';
+import { ConfirmDialog } from './components/ui/ConfirmDialog';
 import { FirebaseProvider, useFirebase } from './firebase/FirebaseProvider';
 
 const BusinessesView = lazy(() =>
@@ -143,21 +132,6 @@ import type {
   WsServerEvent,
 } from './types/multiplayer';
 import { playTone } from './utils/sound';
-
-const NAV_ITEMS: readonly { id: TabId; label: string; icon: typeof Building2 }[] = [
-  { id: 'empire', label: 'Empire', icon: Building2 },
-  { id: 'businesses', label: 'Businesses', icon: Briefcase },
-  { id: 'finance', label: 'Finance', icon: Landmark },
-  { id: 'upgrades', label: 'Upgrades', icon: Sparkles },
-  { id: 'managers', label: 'Employees', icon: Users },
-  { id: 'global', label: 'Global', icon: Globe },
-  { id: 'research', label: 'Research', icon: FlaskConical },
-  { id: 'competitors', label: 'Competitors', icon: Swords },
-  { id: 'multiplayer', label: 'Multiplayer', icon: UsersRound },
-  { id: 'stats', label: 'Analytics', icon: BarChart3 },
-  { id: 'prestige', label: 'Progression', icon: Crown },
-  { id: 'settings', label: 'Settings', icon: Settings },
-];
 
 export default function App() {
   const [initialLoad] = useState(() => loadGameFromStorage(window.localStorage, Date.now()));
@@ -244,17 +218,6 @@ function AppShell({
   const [showPrestigeConfirm, setShowPrestigeConfirm] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
 
-  useEffect(() => {
-    if (!mobileMenuOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setMobileMenuOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mobileMenuOpen]);
-
   const navigateTo = useCallback((tab: TabId) => {
     setActiveTab(tab);
     setMobileMenuOpen(false);
@@ -337,29 +300,31 @@ function AppShell({
   }, [commitState]);
 
   const handleBuyBusiness = useCallback(
-    (businessId: string, quantity: number) => {
+    (businessId: string, quantity: number): boolean => {
       const res = buyBusiness(stateRef.current, businessId, quantity);
       if (!res.ok) {
         if (res.error) showToast(res.error);
-        return;
+        return false;
       }
       commitState(res.state, true);
       playTone(res.state.settings.soundEnabled, 'purchase');
+      return true;
     },
     [commitState, showToast]
   );
 
   const handleBusinessAction = useCallback(
-    (action: () => ReturnType<typeof buyBusiness>, playPurchaseTone = true) => {
+    (action: () => ReturnType<typeof buyBusiness>, playPurchaseTone = true): boolean => {
       const res = action();
       if (!res.ok) {
         if (res.error) showToast(res.error);
-        return;
+        return false;
       }
       commitState(res.state, true);
       if (playPurchaseTone) {
         playTone(res.state.settings.soundEnabled, 'purchase');
       }
+      return true;
     },
     [commitState, showToast]
   );
@@ -411,14 +376,15 @@ function AppShell({
   );
 
   const handleBuyUpgrade = useCallback(
-    (upgradeId: string) => {
+    (upgradeId: string): boolean => {
       const res = buyUpgrade(stateRef.current, upgradeId);
       if (!res.ok) {
         if (res.error) showToast(res.error);
-        return;
+        return false;
       }
       commitState(res.state, true);
       playTone(res.state.settings.soundEnabled, 'purchase');
+      return true;
     },
     [commitState, showToast]
   );
@@ -929,513 +895,280 @@ function AppShell({
     showVictoryModal,
   ]);
 
-  // Mobile primary bottom tabs (5 fit cleanly in 390px), with Stats, Prestige & Settings in compact top header
-  const mobileBottomTabs: TabId[] = ['empire', 'businesses', 'finance', 'upgrades', 'managers'];
-
   return (
-    <div className="min-h-screen bg-[#070D19] text-slate-100 flex flex-col md:flex-row">
-      {/* Desktop Sidebar */}
-      <aside className="hidden md:flex md:w-64 md:shrink-0 md:flex-col border-r border-slate-800/80 bg-[#0A1222]">
-        <div className="px-6 py-5 border-b border-slate-800/80 flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-400 shrink-0">
-            <Crown className="w-5 h-5" aria-hidden="true" />
-          </div>
-          <span className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap">
-            Business Empire
-          </span>
-        </div>
+    <MotionConfig reducedMotion="user">
+      <div className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] flex flex-col md:flex-row">
+        {/* Persistent Desktop Sidebar */}
+        <DesktopSidebar
+          activeTab={activeTab}
+          onSelectTab={navigateTo}
+          claimablePrestige={claimablePrestige}
+          prestigeMultiplier={prestigeMult}
+          syncStatus={fb.syncStatus}
+          cloudRevision={fb.cloudRevision}
+          onSaveNow={handleSaveNow}
+        />
 
-        <nav aria-label="Primary navigation" className="flex-1 p-3 space-y-1">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                data-testid={`nav-${item.id}`}
-                aria-current={active ? 'page' : undefined}
-                className={`w-full px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer flex items-center justify-between gap-3 whitespace-nowrap ${
-                  active
-                    ? 'bg-blue-600/20 text-white border border-blue-500/40'
-                    : 'text-slate-400 hover:text-white hover:bg-slate-800/50 border border-transparent'
-                }`}
-              >
-                <span className="flex items-center gap-3">
-                  <Icon
-                    className={`w-4 h-4 shrink-0 ${
-                      active ? 'text-blue-400' : item.id === 'prestige' ? 'text-amber-400' : 'text-slate-400'
-                    }`}
-                    aria-hidden="true"
+        {/* Main Workspace Shell */}
+        <div className="flex-1 flex flex-col min-w-0">
+          <TopHud
+            activeTab={activeTab}
+            cash={gameState.cash}
+            incomePerSec={incomePerSec}
+            claimablePrestige={claimablePrestige}
+            onOpenPrestige={() => navigateTo('prestige')}
+            onOpenSettings={() => navigateTo('settings')}
+          />
+
+          <main className="flex-1 px-4 sm:px-6 lg:px-8 py-5 sm:py-6 pb-[calc(4.75rem+env(safe-area-inset-bottom))] md:pb-8 max-w-7xl w-full mx-auto">
+            {activeTab === 'empire' ? (
+              <EmpireView
+                state={gameState}
+                onManualClick={handleManualClick}
+                onBuyBusiness={handleBuyBusiness}
+                onNavigate={navigateTo}
+              />
+            ) : (
+              <Suspense fallback={<PageSkeleton />}>
+                {activeTab === 'businesses' && (
+                  <BusinessesView
+                    state={gameState}
+                    onBuyBusiness={handleBuyBusiness}
+                    onLevelUp={handleLevelUp}
+                    onExpand={handleExpand}
+                    onAssignStaff={handleAssignStaff}
+                    onBuyPathUpgrade={handleBuyPathUpgrade}
+                    onToggleShutdown={handleToggleShutdown}
+                    onSellUnits={handleSellUnits}
                   />
-                  <span>{item.label}</span>
-                </span>
-                {item.id === 'prestige' && claimablePrestige > 0 && (
-                  <span className="font-mono-num text-xs font-bold text-amber-400">
-                    +{claimablePrestige}
-                  </span>
                 )}
-              </button>
-            );
-          })}
-        </nav>
+                {activeTab === 'finance' && (
+                  <FinanceView
+                    state={gameState}
+                    onDeposit={handleDepositBank}
+                    onWithdraw={handleWithdrawBank}
+                    onTakeLoan={handleTakeLoan}
+                    onRepayLoan={handleRepayLoan}
+                    onBuyInvestment={handleBuyInvestment}
+                    onSellInvestment={handleSellInvestment}
+                  />
+                )}
+                {activeTab === 'upgrades' && (
+                  <UpgradesView state={gameState} onBuyUpgrade={handleBuyUpgrade} />
+                )}
+                {activeTab === 'managers' && (
+                  <EmployeesView
+                    state={gameState}
+                    onHireEmployee={handleHireEmployee}
+                    onFireEmployee={handleFireEmployee}
+                    onPromoteEmployee={handlePromoteEmployee}
+                    onTrainEmployee={handleTrainEmployee}
+                    onAssignEmployee={handleAssignEmployee}
+                    onTransferDepartment={handleTransferDepartment}
+                    onReviewEmployee={handleReviewEmployee}
+                    onSetPolicy={handleSetCompensationPolicy}
+                    onRefreshCandidates={handleRefreshCandidates}
+                    onHireManager={handleHireManager}
+                  />
+                )}
+                {activeTab === 'global' && (
+                  <GlobalMarketsView
+                    state={gameState}
+                    onUnlockMarket={handleUnlockMarket}
+                    onOpenBranch={handleOpenBranch}
+                    onUpgradeBranch={handleUpgradeBranch}
+                    onCloseBranch={handleCloseBranch}
+                  />
+                )}
+                {activeTab === 'research' && (
+                  <ResearchView
+                    state={gameState}
+                    onResearchNode={handleResearchNode}
+                    onFundGrant={handleFundGrant}
+                  />
+                )}
+                {activeTab === 'competitors' && (
+                  <CompetitorsView
+                    state={gameState}
+                    onSelectDifficulty={handleSelectDifficulty}
+                    onSetPricingStance={handleSetPricingStance}
+                    onAcquireTarget={handleAcquireTarget}
+                    onAcquireRival={handleAcquireRival}
+                  />
+                )}
+                {activeTab === 'multiplayer' && (
+                  <MultiplayerView
+                    state={gameState}
+                    token={mpToken}
+                    workspace={mpWorkspace}
+                    loading={mpLoading}
+                    onAuthenticated={handleMpAuthenticated}
+                    onWorkspaceUpdate={setMpWorkspace}
+                    onApplyReceipt={handleMpApplyReceipt}
+                    onLogout={handleMpLogout}
+                    onRefreshWorkspace={() => refreshMpWorkspace(mpTokenRef.current)}
+                    onNotify={showToast}
+                  />
+                )}
+                {activeTab === 'stats' && <StatsView state={gameState} />}
+                {activeTab === 'prestige' && (
+                  <PrestigeView
+                    state={gameState}
+                    onRequestPrestige={() => setShowPrestigeConfirm(true)}
+                    onClaimAchievement={handleClaimAchievement}
+                    onClaimObjective={handleClaimObjective}
+                    onClaimMasteryTier={handleClaimMasteryTier}
+                  />
+                )}
+                {activeTab === 'settings' && (
+                  <SettingsView
+                    state={gameState}
+                    onSaveNow={handleSaveNow}
+                    onToggleParticles={handleToggleParticles}
+                    onToggleSound={handleToggleSound}
+                    onImportSaveJson={handleImportSaveJson}
+                    onRequestReset={() => setShowResetConfirm(true)}
+                    onNavigateMultiplayer={() => navigateTo('multiplayer')}
+                  />
+                )}
+              </Suspense>
+            )}
+          </main>
+        </div>
 
-        <div className="p-4 border-t border-slate-800/80 space-y-2 text-xs text-slate-400">
-          <div className="flex items-center justify-between">
-            <span>Prestige Bonus</span>
-            <span className="font-mono-num text-amber-400 font-semibold">
-              {prestigeMult.toFixed(2)}x
-            </span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span>Cloud Sync</span>
-            <span
-              data-testid="sidebar-cloud-status"
-              className={`font-mono-num font-semibold ${
-                fb.syncStatus === 'synced'
-                  ? 'text-emerald-400'
-                  : fb.syncStatus === 'conflict' || fb.syncStatus === 'error'
-                    ? 'text-amber-400'
-                    : 'text-slate-400'
-              }`}
-            >
-              {fb.syncStatus === 'synced' && fb.cloudRevision !== null
-                ? `Rev #${fb.cloudRevision}`
-                : fb.syncStatus === 'syncing'
-                  ? 'Syncing'
-                  : fb.syncStatus === 'offline_queued'
-                    ? 'Offline'
-                    : fb.syncStatus === 'conflict'
-                      ? 'Conflict'
-                      : fb.syncStatus === 'needs_verification'
-                        ? 'Verify Email'
-                        : 'Local Only'}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={handleSaveNow}
-            className="w-full py-2 px-3 rounded-lg bg-slate-800/80 hover:bg-slate-800 text-slate-200 font-medium transition-colors cursor-pointer flex items-center justify-center gap-2"
+        {/* Mobile More Sheet & 5-Tab Bottom Navigation */}
+        <MobileMoreDrawer
+          open={mobileMenuOpen}
+          activeTab={activeTab}
+          claimablePrestige={claimablePrestige}
+          prestigeMultiplier={prestigeMult}
+          syncStatus={fb.syncStatus}
+          cloudRevision={fb.cloudRevision}
+          onClose={() => setMobileMenuOpen(false)}
+          onSelectTab={navigateTo}
+          onSaveNow={handleSaveNow}
+        />
+
+        <MobileBottomNavigation
+          activeTab={activeTab}
+          moreOpen={mobileMenuOpen}
+          claimablePrestige={claimablePrestige}
+          onSelectTab={navigateTo}
+          onToggleMore={() => setMobileMenuOpen((prev) => !prev)}
+        />
+
+        <OfflineIndicator />
+
+        {/* Toast Notification */}
+        {toast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] md:bottom-6 right-4 z-40 max-w-sm rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-4 py-2.5 text-xs font-medium text-[var(--text-primary)] shadow-xl"
           >
-            <Save className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Save Progress</span>
-          </button>
-        </div>
-      </aside>
-
-      {/* Main Content Shell */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Sticky Top HUD */}
-        <header className="sticky top-0 z-30 h-14 md:h-16 px-3 sm:px-6 border-b border-slate-800/80 bg-[#0A1222]/95 flex items-center justify-between gap-2 sm:gap-4">
-          <div className="flex items-center gap-2 sm:gap-4 min-w-0">
-            <div className="min-w-0">
-              <span className="text-[11px] uppercase tracking-wider text-slate-400 hidden sm:inline mr-2">
-                Cash
-              </span>
-              <span
-                data-testid="hud-cash"
-                className="font-mono-num text-sm sm:text-xl font-bold text-emerald-400 whitespace-nowrap"
-              >
-                {formatCurrency(gameState.cash)}
-              </span>
-            </div>
-
-            <span className="text-slate-700" aria-hidden="true">
-              ·
-            </span>
-
-            <div className="min-w-0">
-              <span className="text-[11px] uppercase tracking-wider text-slate-400 hidden sm:inline mr-2">
-                Income
-              </span>
-              <span
-                data-testid="hud-income"
-                className="font-mono-num text-xs sm:text-sm font-semibold text-slate-200 whitespace-nowrap"
-              >
-                {formatRate(incomePerSec)}
-              </span>
-            </div>
+            {toast}
           </div>
+        )}
 
-          <div className="flex items-center gap-2 shrink-0">
-            <PWAInstallButton variant="compact" />
-            <button
-              type="button"
-              onClick={() => navigateTo('prestige')}
-              data-testid="hud-prestige-button"
-              aria-label="Open Progression & Prestige"
-              className={`min-h-[40px] px-2.5 sm:px-3 sm:py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
-                claimablePrestige > 0
-                  ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
-                  : 'bg-slate-800 text-amber-300 hover:bg-slate-700 border border-slate-700'
-              }`}
-            >
-              <Crown className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">Progression</span>
-              {claimablePrestige > 0 && (
-                <span className="font-mono-num font-bold">+{claimablePrestige}</span>
-              )}
-            </button>
+        {/* Modals */}
+        {offlineModal && (
+          <OfflineEarningsModal summary={offlineModal} onClaim={handleClaimOffline} />
+        )}
 
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((prev) => !prev)}
-              data-testid="mobile-menu-toggle"
-              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-              aria-expanded={mobileMenuOpen}
-              className="md:hidden min-h-[44px] min-w-[44px] px-2.5 rounded-lg border border-slate-700 bg-slate-800/90 hover:bg-slate-700 text-slate-100 text-xs font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
-            >
-              {mobileMenuOpen ? (
-                <X className="w-4 h-4 shrink-0" aria-hidden="true" />
-              ) : (
-                <Menu className="w-4 h-4 shrink-0" aria-hidden="true" />
-              )}
-              <span>Menu</span>
-            </button>
-          </div>
-        </header>
+        {showPrestigeConfirm && (
+          <PrestigeConfirmModal
+            claimablePoints={claimablePrestige}
+            newMultiplier={getPrestigeMultiplier(gameState.prestigePoints + claimablePrestige)}
+            headStartRp={prestigeHeadStartRp}
+            onCancel={() => setShowPrestigeConfirm(false)}
+            onConfirm={handleConfirmPrestige}
+          />
+        )}
 
-        {/* Scrollable Workspace */}
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 pb-20 md:pb-8 max-w-6xl w-full mx-auto">
-          {activeTab === 'empire' ? (
-            <EmpireView
-              state={gameState}
-              onManualClick={handleManualClick}
-              onBuyBusiness={handleBuyBusiness}
-              onNavigate={navigateTo}
-            />
-          ) : (
-            <Suspense fallback={<PageSkeleton />}>
-              {activeTab === 'businesses' && (
-                <BusinessesView
-                  state={gameState}
-                  onBuyBusiness={handleBuyBusiness}
-                  onLevelUp={handleLevelUp}
-                  onExpand={handleExpand}
-                  onAssignStaff={handleAssignStaff}
-                  onBuyPathUpgrade={handleBuyPathUpgrade}
-                  onToggleShutdown={handleToggleShutdown}
-                  onSellUnits={handleSellUnits}
-                />
-              )}
-              {activeTab === 'finance' && (
-                <FinanceView
-                  state={gameState}
-                  onDeposit={handleDepositBank}
-                  onWithdraw={handleWithdrawBank}
-                  onTakeLoan={handleTakeLoan}
-                  onRepayLoan={handleRepayLoan}
-                  onBuyInvestment={handleBuyInvestment}
-                  onSellInvestment={handleSellInvestment}
-                />
-              )}
-              {activeTab === 'upgrades' && (
-                <UpgradesView state={gameState} onBuyUpgrade={handleBuyUpgrade} />
-              )}
-              {activeTab === 'managers' && (
-                <EmployeesView
-                  state={gameState}
-                  onHireEmployee={handleHireEmployee}
-                  onFireEmployee={handleFireEmployee}
-                  onPromoteEmployee={handlePromoteEmployee}
-                  onTrainEmployee={handleTrainEmployee}
-                  onAssignEmployee={handleAssignEmployee}
-                  onTransferDepartment={handleTransferDepartment}
-                  onReviewEmployee={handleReviewEmployee}
-                  onSetPolicy={handleSetCompensationPolicy}
-                  onRefreshCandidates={handleRefreshCandidates}
-                  onHireManager={handleHireManager}
-                />
-              )}
-              {activeTab === 'global' && (
-                <GlobalMarketsView
-                  state={gameState}
-                  onUnlockMarket={handleUnlockMarket}
-                  onOpenBranch={handleOpenBranch}
-                  onUpgradeBranch={handleUpgradeBranch}
-                  onCloseBranch={handleCloseBranch}
-                />
-              )}
-              {activeTab === 'research' && (
-                <ResearchView
-                  state={gameState}
-                  onResearchNode={handleResearchNode}
-                  onFundGrant={handleFundGrant}
-                />
-              )}
-              {activeTab === 'competitors' && (
-                <CompetitorsView
-                  state={gameState}
-                  onSelectDifficulty={handleSelectDifficulty}
-                  onSetPricingStance={handleSetPricingStance}
-                  onAcquireTarget={handleAcquireTarget}
-                  onAcquireRival={handleAcquireRival}
-                />
-              )}
-              {activeTab === 'multiplayer' && (
-                <MultiplayerView
-                  state={gameState}
-                  token={mpToken}
-                  workspace={mpWorkspace}
-                  loading={mpLoading}
-                  onAuthenticated={handleMpAuthenticated}
-                  onWorkspaceUpdate={setMpWorkspace}
-                  onApplyReceipt={handleMpApplyReceipt}
-                  onLogout={handleMpLogout}
-                  onRefreshWorkspace={() => refreshMpWorkspace(mpTokenRef.current)}
-                  onNotify={showToast}
-                />
-              )}
-              {activeTab === 'stats' && <StatsView state={gameState} />}
-              {activeTab === 'prestige' && (
-                <PrestigeView
-                  state={gameState}
-                  onRequestPrestige={() => setShowPrestigeConfirm(true)}
-                  onClaimAchievement={handleClaimAchievement}
-                  onClaimObjective={handleClaimObjective}
-                  onClaimMasteryTier={handleClaimMasteryTier}
-                />
-              )}
-              {activeTab === 'settings' && (
-                <SettingsView
-                  state={gameState}
-                  onSaveNow={handleSaveNow}
-                  onToggleParticles={handleToggleParticles}
-                  onToggleSound={handleToggleSound}
-                  onImportSaveJson={handleImportSaveJson}
-                  onRequestReset={() => setShowResetConfirm(true)}
-                  onNavigateMultiplayer={() => navigateTo('multiplayer')}
-                />
-              )}
-            </Suspense>
-          )}
-        </main>
-      </div>
+        {showResetConfirm && (
+          <ResetConfirmModal
+            onCancel={() => setShowResetConfirm(false)}
+            onConfirm={handleConfirmReset}
+          />
+        )}
 
-      {/* Mobile Slide-Over Navigation Drawer */}
-      {mobileMenuOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Mobile empire navigation"
-          data-testid="mobile-nav-drawer"
-          className="md:hidden fixed inset-0 z-50 bg-slate-950/80 flex justify-end"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setMobileMenuOpen(false);
-          }}
-        >
-          <div className="w-72 max-w-[85vw] h-full bg-[#0A1222] border-l border-slate-800 flex flex-col">
-            <div className="px-4 py-3.5 border-b border-slate-800 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <Crown className="w-4 h-4 text-amber-400" aria-hidden="true" />
-                <span className="font-display text-base font-bold text-white">
-                  Business Empire
-                </span>
+        {showVictoryModal && victoryCompSummary && (
+          <ConglomerateVictoryModal
+            netWorth={victoryCompSummary.playerEntry.netWorth}
+            marketSharePct={victoryCompSummary.playerEntry.marketSharePct}
+            rivalBuyouts={victoryRivalBuyouts}
+            legacyMultiplier={masterySummary.legacyMultiplier}
+            onContinue={handleAcknowledgeVictory}
+            onOpenMastery={() => {
+              handleAcknowledgeVictory();
+              navigateTo('prestige');
+            }}
+          />
+        )}
+
+        {fb.conflict && (
+          <ConfirmDialog
+            title="Resolve Cloud Save Difference"
+            titleId="cloud-conflict-title"
+            subtitle="Choose which empire progression to keep"
+            testId="cloud-conflict-modal"
+            maxWidthClass="max-w-lg"
+            accentBorderClass="border-[#EAB45B]/45"
+            closeOnBackdrop={false}
+            icon={
+              <div className="w-11 h-11 rounded-xl bg-[#EAB45B]/14 border border-[#EAB45B]/35 flex items-center justify-center text-[var(--accent-gold)]">
+                <Crown className="w-5 h-5" aria-hidden="true" />
               </div>
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(false)}
-                aria-label="Close navigation menu"
-                className="min-h-[44px] min-w-[44px] rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <nav aria-label="All sections" className="flex-1 overflow-y-auto p-3 space-y-1">
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => navigateTo(item.id)}
-                    data-testid={`mobile-drawer-nav-${item.id}`}
-                    aria-current={active ? 'page' : undefined}
-                    className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer flex items-center justify-between gap-3 whitespace-nowrap ${
-                      active
-                        ? 'bg-blue-600/20 text-white border border-blue-500/40'
-                        : 'text-slate-300 hover:text-white hover:bg-slate-800/60 border border-transparent'
-                    }`}
-                  >
-                    <span className="flex items-center gap-3">
-                      <Icon
-                        className={`w-4 h-4 shrink-0 ${
-                          active
-                            ? 'text-blue-400'
-                            : item.id === 'prestige'
-                              ? 'text-amber-400'
-                              : 'text-slate-400'
-                        }`}
-                        aria-hidden="true"
-                      />
-                      <span>{item.label}</span>
-                    </span>
-                    {item.id === 'prestige' && claimablePrestige > 0 && (
-                      <span className="font-mono-num text-xs font-bold text-amber-400">
-                        +{claimablePrestige}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-
-            <div className="p-4 border-t border-slate-800 space-y-2.5 text-xs text-slate-400">
-              <div className="flex items-center justify-between">
-                <span>Prestige Bonus</span>
-                <span className="font-mono-num text-amber-400 font-semibold">
-                  {prestigeMult.toFixed(2)}x
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  handleSaveNow();
-                  setMobileMenuOpen(false);
-                }}
-                className="w-full min-h-[44px] py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold transition-colors cursor-pointer flex items-center justify-center gap-2"
-              >
-                <Save className="w-4 h-4" aria-hidden="true" />
-                <span>Save Progress</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Mobile Bottom Navigation (<= 58px height) */}
-      <nav
-        aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 h-14 bg-[#0A1222] border-t border-slate-800/90 grid grid-cols-5"
-      >
-        {mobileBottomTabs.map((tabId) => {
-          const item = NAV_ITEMS.find((n) => n.id === tabId)!;
-          const Icon = item.icon;
-          const active = activeTab === tabId;
-          return (
-            <button
-              key={tabId}
-              type="button"
-              data-testid={`mobile-nav-${tabId}`}
-              onClick={() => navigateTo(tabId)}
-              aria-current={active ? 'page' : undefined}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
-                active ? 'text-blue-400' : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Icon className="w-4 h-4" aria-hidden="true" />
-              <span className="truncate max-w-full px-1">{item.label}</span>
-            </button>
-          );
-        })}
-      </nav>
-
-      <OfflineIndicator />
-
-      {/* Toast Notification */}
-      {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-16 md:bottom-6 right-4 z-40 max-w-sm rounded-lg border border-slate-700 bg-[#111C31] px-4 py-2.5 text-xs font-medium text-slate-100 shadow-xl"
-        >
-          {toast}
-        </div>
-      )}
-
-      {/* Modals */}
-      {offlineModal && (
-        <OfflineEarningsModal summary={offlineModal} onClaim={handleClaimOffline} />
-      )}
-
-      {showPrestigeConfirm && (
-        <PrestigeConfirmModal
-          claimablePoints={claimablePrestige}
-          newMultiplier={getPrestigeMultiplier(gameState.prestigePoints + claimablePrestige)}
-          headStartRp={prestigeHeadStartRp}
-          onCancel={() => setShowPrestigeConfirm(false)}
-          onConfirm={handleConfirmPrestige}
-        />
-      )}
-
-      {showResetConfirm && (
-        <ResetConfirmModal
-          onCancel={() => setShowResetConfirm(false)}
-          onConfirm={handleConfirmReset}
-        />
-      )}
-
-      {showVictoryModal && victoryCompSummary && (
-        <ConglomerateVictoryModal
-          netWorth={victoryCompSummary.playerEntry.netWorth}
-          marketSharePct={victoryCompSummary.playerEntry.marketSharePct}
-          rivalBuyouts={victoryRivalBuyouts}
-          legacyMultiplier={masterySummary.legacyMultiplier}
-          onContinue={handleAcknowledgeVictory}
-          onOpenMastery={() => {
-            handleAcknowledgeVictory();
-            navigateTo('prestige');
-          }}
-        />
-      )}
-
-      {fb.conflict && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="cloud-conflict-title"
-          data-testid="cloud-conflict-modal"
-          className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-4"
-        >
-          <div className="max-w-lg w-full rounded-xl border border-amber-500/40 bg-[#0F192D] p-6 space-y-4 shadow-2xl">
-            <h2 id="cloud-conflict-title" className="font-display text-lg font-bold text-white">
-              Resolve Cloud Save Difference
-            </h2>
-            <p className="text-xs text-slate-300 leading-relaxed">
+            }
+            footer={
+              <>
+                <button
+                  type="button"
+                  onClick={fb.resolveConflictWithCloud}
+                  className="min-h-[42px] px-4 py-2 rounded-lg bg-[var(--accent-blue)] hover:bg-[#52B6F6] text-[#080F20] text-xs font-bold cursor-pointer transition-colors"
+                >
+                  Use Cloud Save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void fb.resolveConflictWithLocal(gameState)}
+                  className="min-h-[42px] px-4 py-2 rounded-lg bg-[var(--accent-emerald)] hover:bg-[#2FD8A6] text-[#080F20] text-xs font-bold cursor-pointer transition-colors"
+                >
+                  Keep Local &amp; Upload
+                </button>
+              </>
+            }
+          >
+            <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
               Your Cloud Firestore save differs from this browser&apos;s local progress. Choose which empire progression to keep so neither save is lost unexpectedly.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="rounded-lg border border-slate-800 bg-[#0A1222] p-3 space-y-1">
-                <div className="font-semibold text-blue-300">Cloud Save (Rev #{fb.conflict.cloudSnapshot.revision})</div>
-                <div className="font-mono-num text-white">
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3.5 space-y-1">
+                <div className="font-semibold text-[var(--accent-blue)]">
+                  Cloud Save (Rev #{fb.conflict.cloudSnapshot.revision})
+                </div>
+                <div className="font-mono-num text-[var(--text-primary)] font-semibold">
                   Net Worth: {formatCurrency(fb.conflict.cloudSnapshot.summary.netWorth)}
                 </div>
-                <div className="font-mono-num text-slate-400">
+                <div className="font-mono-num text-[var(--text-secondary)]">
                   Units: {fb.conflict.cloudSnapshot.summary.totalBusinessesOwned}
                 </div>
               </div>
-              <div className="rounded-lg border border-slate-800 bg-[#0A1222] p-3 space-y-1">
-                <div className="font-semibold text-emerald-300">This Device (Local)</div>
-                <div className="font-mono-num text-white">
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3.5 space-y-1">
+                <div className="font-semibold text-[var(--accent-emerald)]">
+                  This Device (Local)
+                </div>
+                <div className="font-mono-num text-[var(--text-primary)] font-semibold">
                   Net Worth: {formatCurrency(fb.conflict.localSummary.netWorth)}
                 </div>
-                <div className="font-mono-num text-slate-400">
+                <div className="font-mono-num text-[var(--text-secondary)]">
                   Units: {fb.conflict.localSummary.totalBusinessesOwned}
                 </div>
               </div>
             </div>
-            <div className="flex flex-wrap justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={fb.resolveConflictWithCloud}
-                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer"
-              >
-                Use Cloud Save
-              </button>
-              <button
-                type="button"
-                onClick={() => void fb.resolveConflictWithLocal(gameState)}
-                className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer"
-              >
-                Keep Local &amp; Upload
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+          </ConfirmDialog>
+        )}
+      </div>
+    </MotionConfig>
   );
 }
