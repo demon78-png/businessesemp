@@ -24,7 +24,7 @@ import {
   getResearchNodeById,
 } from '../game/researchCatalog';
 import type { GameState, ResearchBranchId, ResearchNodeDefinition } from '../types/game';
-import researchBannerImg from '../assets/images/research_innovation_lab_1796554199021.jpg';
+import researchBannerImg from '../assets/images/research_innovation_lab_1796554199021.webp';
 import {
   HoldToBuyButton,
   MetricCard,
@@ -153,6 +153,8 @@ export function ResearchView({
                 src={researchBannerImg}
                 alt="Clean minimalist corporate research and quantum innovation laboratory"
                 referrerPolicy="no-referrer"
+                loading="lazy"
+                decoding="async"
                 onError={() => setBannerImgError(true)}
                 className="w-full h-full object-cover object-center"
               />

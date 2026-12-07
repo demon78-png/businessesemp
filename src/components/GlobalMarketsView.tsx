@@ -33,7 +33,7 @@ import {
   getBusinessFinancialReport,
 } from '../game/formulas';
 import type { GameState, MarketBranchRecord, WorldRegion } from '../types/game';
-import globalBannerImg from '../assets/images/global_trade_network_1796554197907.jpg';
+import globalBannerImg from '../assets/images/global_trade_network_1796554197907.webp';
 import {
   ConfirmDialog,
   EmptyState,
@@ -225,6 +225,8 @@ export function GlobalMarketsView({
                 src={globalBannerImg}
                 alt="Global trade corridor and illuminated international logistics hubs at twilight"
                 referrerPolicy="no-referrer"
+                loading="lazy"
+                decoding="async"
                 onError={() => setBannerImgError(true)}
                 className="w-full h-full object-cover object-center"
               />

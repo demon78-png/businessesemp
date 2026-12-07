@@ -44,7 +44,7 @@ import {
   getBusinessFinancialReport,
 } from '../game/formulas';
 import type { FinancialSnapshot, GameState, TransactionCategory } from '../types/game';
-import financeBannerImg from '../assets/images/finance_treasury_vault_1796554197679.jpg';
+import financeBannerImg from '../assets/images/finance_treasury_vault_1796554197679.webp';
 import {
   formatPlainInputAmount,
   parsePositiveAmountInput,
@@ -531,6 +531,8 @@ export function FinanceView({
                 src={financeBannerImg}
                 alt="Architectural dark navy corporate treasury vault interior"
                 referrerPolicy="no-referrer"
+                loading="lazy"
+                decoding="async"
                 onError={() => setBannerImgError(true)}
                 className="w-full h-full object-cover object-center"
               />
