@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { formatCompactCount, formatMultiplier } from './formulas';
 import { buyBusiness, createInitialState } from './engine';
+import { ALL_BUSINESSES } from './catalog';
 import {
   buildHistoryChartSeries,
+  calculateBusinessIncomeDistribution,
   calculateCashFlowWaterfall,
   calculateIndustryBreakdown,
   calculatePortfolioEfficiencySummary,
@@ -140,4 +143,49 @@ test('buildHistoryChartSeries handles empty, single-point, and multi-point snaps
   assert.equal(multi.peakNetFlow, 85);
   assert.ok(multi.netWorthArea.length > multi.netWorthPolyline.length);
   assert.ok(multi.points[0].x < multi.points[2].x);
+});
+
+test('calculateBusinessIncomeDistribution tracks all owned businesses and consolidates >10 for donut', () => {
+  const emptyState = createInitialState(1_700_000_000_000);
+  const emptyDist = calculateBusinessIncomeDistribution(emptyState);
+  assert.equal(emptyDist.entries.length, 0);
+  assert.equal(emptyDist.donutEntries.length, 0);
+  assert.equal(emptyDist.totalIncomePerSec, 0);
+
+  let state = {
+    ...emptyState,
+    cash: 1e12,
+    lifetimeEarnings: 1e12,
+  };
+
+  // Buy 12 distinct starter/mid businesses across the catalog
+  const sampleBiz = ALL_BUSINESSES.slice(0, 12);
+  for (const biz of sampleBiz) {
+    const res = buyBusiness(state, biz.id, 1);
+    assert.equal(res.ok, true, `Failed to buy ${biz.id}: ${res.error}`);
+    state = res.state;
+  }
+
+  const dist = calculateBusinessIncomeDistribution(state);
+  assert.equal(dist.ownedBusinessCount, 12);
+  assert.equal(dist.entries.length, 12);
+  assert.equal(dist.totalUnits, 12);
+  assert.equal(dist.donutEntries.length, 10);
+  assert.equal(dist.donutEntries[9].businessId, '__other__');
+
+  const totalShare = dist.entries.reduce((sum, e) => sum + e.sharePct, 0);
+  const donutShare = dist.donutEntries.reduce((sum, e) => sum + e.sharePct, 0);
+  assert.ok(Math.abs(totalShare - 100) < 0.01, `Expected 100% total share, got ${totalShare}`);
+  assert.ok(Math.abs(donutShare - 100) < 0.01, `Expected 100% donut share, got ${donutShare}`);
+  assert.ok(dist.entries[0].incomePerSec >= dist.entries[11].incomePerSec);
+});
+
+test('formatCompactCount and formatMultiplier keep large progression values concise', () => {
+  assert.equal(formatCompactCount(0), '0');
+  assert.equal(formatCompactCount(9500), '9,500');
+  assert.equal(formatCompactCount(1500, 1_000), '1.5K');
+  assert.equal(formatCompactCount(138_146_807), '138.15M');
+  assert.equal(formatCompactCount(1_381_468_205), '1.38B');
+  assert.equal(formatMultiplier(1), '1.00x');
+  assert.equal(formatMultiplier(34_536_702.75), '34.54Mx');
 });

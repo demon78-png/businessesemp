@@ -1,5 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MotionConfig } from 'motion/react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Crown } from 'lucide-react';
 import {
   acknowledgeConglomerateVictory,
@@ -218,10 +217,21 @@ function AppShell({
   const [showPrestigeConfirm, setShowPrestigeConfirm] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
 
+  const mainScrollRef = useRef<HTMLDivElement>(null);
+
   const navigateTo = useCallback((tab: TabId) => {
     setActiveTab(tab);
     setMobileMenuOpen(false);
   }, []);
+
+  useLayoutEffect(() => {
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTop = 0;
+    }
+    if (window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [activeTab]);
 
   // Multiplayer in-memory session & live server state (never stored in localStorage)
   const [mpToken, setMpToken] = useState<string | null>(null);
@@ -824,55 +834,23 @@ function AppShell({
     [commitState, showToast]
   );
 
-  const incomePerSec = useMemo(
-    () => calculateTotalIncomePerSec(gameState),
-    [
-      gameState.businesses,
-      gameState.upgrades,
-      gameState.managers,
-      gameState.hr,
-      gameState.global,
-      gameState.finance,
-      gameState.research,
-      gameState.prestigePoints,
-      gameState.progression,
-      gameState.competitors,
-    ]
+  const incomePerSec = calculateTotalIncomePerSec(gameState);
+  const claimablePrestige = calculateClaimablePrestigePoints(gameState.runEarnings);
+  const prestigeMult = getPrestigeMultiplier(gameState.prestigePoints);
+  const currentRank = calculateRankSummary(gameState).currentRank;
+  const prestigeHeadStartRp = Math.max(
+    0,
+    (currentRank.rank - 1) * 15 + (gameState.prestigePoints + claimablePrestige) * 10
   );
-  const claimablePrestige = useMemo(
-    () => calculateClaimablePrestigePoints(gameState.runEarnings),
-    [gameState.runEarnings]
-  );
-  const prestigeMult = useMemo(
-    () => getPrestigeMultiplier(gameState.prestigePoints),
-    [gameState.prestigePoints]
-  );
-  const currentRank = useMemo(
-    () => calculateRankSummary(gameState).currentRank,
-    [gameState.progression, gameState.lifetimeEarnings, gameState.businesses]
-  );
-  const prestigeHeadStartRp = useMemo(
-    () =>
-      Math.max(
-        0,
-        (currentRank.rank - 1) * 15 + (gameState.prestigePoints + claimablePrestige) * 10
-      ),
-    [currentRank.rank, gameState.prestigePoints, claimablePrestige]
-  );
-  const masterySummary = useMemo(
-    () => calculateMasterySummary(gameState),
-    [gameState.progression, gameState.lifetimeEarnings, gameState.businesses]
-  );
+  const masterySummary = calculateMasterySummary(gameState);
   const showVictoryModal =
     masterySummary.isSupremeVictoryUnlocked && !gameState.progression.victoryAcknowledged;
-  const victoryCompSummary = useMemo(
-    () => (showVictoryModal ? calculateMarketCompetitionSummary(gameState) : null),
-    [showVictoryModal, gameState.competitors, gameState.global, gameState.businesses]
-  );
-  const victoryRivalBuyouts = useMemo(
-    () => (showVictoryModal ? calculatePlayerMaBonus(gameState).rivalCount : 0),
-    [showVictoryModal, gameState.competitors]
-  );
+  const victoryCompSummary = showVictoryModal
+    ? calculateMarketCompetitionSummary(gameState)
+    : null;
+  const victoryRivalBuyouts = showVictoryModal
+    ? calculatePlayerMaBonus(gameState).rivalCount
+    : 0;
 
   useEffect(() => {
     const handleGlobalShortcuts = (e: KeyboardEvent) => {
@@ -928,8 +906,7 @@ function AppShell({
   ]);
 
   return (
-    <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] flex flex-col md:flex-row">
+      <div className="min-h-[100dvh] md:h-[100dvh] md:overflow-hidden bg-[var(--bg-primary)] text-[var(--text-primary)] flex flex-col md:flex-row">
         {/* Persistent Desktop Sidebar */}
         <DesktopSidebar
           activeTab={activeTab}
@@ -942,7 +919,7 @@ function AppShell({
         />
 
         {/* Main Workspace Shell */}
-        <div className="flex-1 flex flex-col min-w-0">
+        <div className="flex-1 flex flex-col min-w-0 md:min-h-0 md:h-full">
           <TopHud
             activeTab={activeTab}
             cash={gameState.cash}
@@ -952,7 +929,12 @@ function AppShell({
             onOpenSettings={() => navigateTo('settings')}
           />
 
-          <main className="flex-1 px-4 sm:px-6 lg:px-8 py-5 sm:py-6 pb-[calc(4.75rem+env(safe-area-inset-bottom))] md:pb-8 max-w-7xl w-full mx-auto">
+          <div
+            ref={mainScrollRef}
+            data-testid="main-scroll-container"
+            className="flex-1 md:min-h-0 md:overflow-y-auto overflow-x-clip"
+          >
+            <main className="px-4 sm:px-6 lg:px-8 py-5 sm:py-6 pb-[calc(4.75rem+env(safe-area-inset-bottom))] md:pb-8 max-w-7xl w-full mx-auto">
             {activeTab === 'empire' ? (
               <EmpireView
                 state={gameState}
@@ -1065,7 +1047,8 @@ function AppShell({
                 )}
               </Suspense>
             )}
-          </main>
+            </main>
+          </div>
         </div>
 
         {/* Mobile More Sheet & 5-Tab Bottom Navigation */}
@@ -1201,6 +1184,5 @@ function AppShell({
           </ConfirmDialog>
         )}
       </div>
-    </MotionConfig>
   );
 }

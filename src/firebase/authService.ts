@@ -10,6 +10,7 @@ import {
   type User,
 } from 'firebase/auth';
 import { firebaseAuth } from './config';
+import { formatCloudErrorMessage } from './cloudSaveHelpers';
 
 export const PENDING_PROFILE_STORAGE_KEY = 'business_empire_pending_fb_profile_v1';
 
@@ -68,43 +69,7 @@ export function validateUsernameInput(raw: string): { ok: true; value: string } 
 }
 
 export function mapFirebaseAuthError(error: unknown): string {
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error
-      ? String((error as { code?: unknown }).code ?? '')
-      : '';
-  const msg = error instanceof Error ? error.message : String(error ?? 'Authentication failed.');
-
-  switch (code) {
-    case 'auth/email-already-in-use':
-      return 'An account already exists for that email address. Sign in instead or reset your password.';
-    case 'auth/invalid-email':
-      return 'Please enter a valid email address.';
-    case 'auth/weak-password':
-      return 'Password must be at least 6 characters long.';
-    case 'auth/invalid-credential':
-    case 'auth/wrong-password':
-    case 'auth/user-not-found':
-      return 'Incorrect email or password.';
-    case 'auth/too-many-requests':
-      return 'Too many attempts. Please wait a moment and try again.';
-    case 'auth/operation-not-allowed':
-      return 'Email/Password sign-in is not yet enabled on the Firebase project. Enable Email/Password under Firebase Console → Authentication → Sign-in method, or use Continue with Google.';
-    case 'auth/popup-closed-by-user':
-      return 'Google sign-in popup was closed before finishing.';
-    case 'auth/popup-blocked':
-      return 'Popup was blocked by the browser. Allow popups for this site or sign in with email and password.';
-    case 'auth/unauthorized-domain': {
-      const host =
-        typeof window !== 'undefined' && window.location?.hostname
-          ? window.location.hostname
-          : 'this domain';
-      return `Domain "${host}" must be added to Firebase Console → Authentication → Settings → Authorized domains before using popup sign-in.`;
-    }
-    case 'auth/network-request-failed':
-      return 'Network error communicating with Firebase Authentication.';
-    default:
-      return msg.replace(/^Firebase:\s*/i, '').replace(/\s*\(auth\/[^)]+\)\.?$/i, '') || 'Authentication error.';
-  }
+  return formatCloudErrorMessage(error);
 }
 
 export interface RegisterWithEmailInput {

@@ -1,0 +1,111 @@
+BUSINESS EMPIRE — GLOBAL FIXED SIDEBAR AND INDEPENDENT SCROLLING
+
+Fix the desktop navigation scrolling issue across the entire existing Business Empire application.
+
+Main problem
+
+Currently, when navigating between tabs and scrolling their content, the sidebar containing all navigation sections moves along with the page.
+
+This must be corrected globally.
+
+Required behaviour
+
+The desktop application must have a persistent layout:
+
+1. LEFT SIDEBAR
+   
+   - Remains stationary at all times.
+   - Never moves when scrolling any tab.
+   - Retains all existing navigation items, icons and active states.
+
+2. TOP HEADER
+   
+   - Remains consistently positioned.
+   - Does not scroll away with page content, unless an existing intentional design requires otherwise.
+
+3. MAIN CONTENT AREA
+   
+   - Scrolls independently of the sidebar.
+   - Displays the currently selected tab.
+   - Supports long and short pages.
+   - Resets or preserves scroll position appropriately when switching tabs.
+
+Apply globally to EVERY tab
+
+This must work across the entire application, including:
+
+- Home / Dashboard
+- Businesses
+- Finance
+- Employees
+- Competition
+- Global Markets
+- Multiplayer
+- Research
+- Upgrades
+- Progression
+- Statistics
+- Settings
+- Every other existing section and nested page.
+
+Do not fix only the Home dashboard.
+
+Technical instructions
+
+1. Inspect the root application layout and component hierarchy.
+2. Identify why the entire page currently scrolls.
+3. Implement one shared application shell that controls desktop scrolling.
+4. Keep the sidebar outside the main scroll container.
+5. Make the main content area the primary vertical scroll container.
+6. Use appropriate flex/grid sizing, "height: 100dvh", "min-height: 0" and "overflow-y: auto".
+7. Check child components for CSS rules that cause unwanted document-level scrolling.
+8. Avoid duplicate nested scrollbars.
+9. Ensure modals, dropdowns, popovers and notifications still display correctly.
+10. Do not create separate sidebar implementations for individual tabs.
+
+Mobile compatibility
+
+Do not apply the fixed desktop sidebar behaviour to mobile.
+
+Preserve the existing mobile navigation, touch scrolling and responsive layout.
+
+Preservation rules
+
+- Keep the existing React + TypeScript + Vite architecture.
+- Do not rebuild the application.
+- Preserve all existing features and navigation.
+- Do not modify game calculations or economy logic.
+- Preserve Firebase, multiplayer, save systems and offline progression.
+- Avoid unnecessary component rewrites.
+
+Verification checklist
+
+Test the sidebar while scrolling EACH of these sections:
+
+- Home
+- Businesses
+- Finance
+- Employees
+- Competition
+- Global Markets
+- Multiplayer
+- Settings
+
+Also test all remaining tabs.
+
+Confirm that:
+
+- The sidebar never moves.
+- The main content scrolls independently.
+- Switching tabs does not break the layout.
+- No content is hidden behind the sidebar.
+- No unwanted horizontal or nested scrollbars appear.
+- Mobile behaviour remains intact.
+
+Run the existing TypeScript checks, configured tests and production build.
+
+Report the files changed and actual verification results.
+
+Implement this as one global layout correction. Do not make unrelated redesign changes or start another milestone without approval.
+
+Important: Tell AI Studio to inspect the root layout first. Fixing the shared layout should solve the problem across all tabs instead of creating individual fixes for each page.

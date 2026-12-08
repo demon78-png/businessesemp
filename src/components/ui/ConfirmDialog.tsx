@@ -1,5 +1,4 @@
 import { useEffect, type ReactNode } from 'react';
-import { motion } from 'motion/react';
 
 interface ConfirmDialogProps {
   title: string;
@@ -52,11 +51,8 @@ export function ConfirmDialog({
         }
       }}
     >
-      <motion.div
-        initial={{ opacity: 0, y: 8, scale: 0.985 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-        className={`w-full ${maxWidthClass} max-h-[90dvh] overflow-y-auto rounded-2xl border ${accentBorderClass} bg-[var(--surface-elevated)] p-6 space-y-5 shadow-2xl`}
+      <div
+        className={`animate-dialog-enter w-full ${maxWidthClass} max-h-[90dvh] overflow-y-auto rounded-2xl border ${accentBorderClass} bg-[var(--surface-elevated)] p-6 space-y-5 shadow-2xl`}
       >
         <div className="flex items-start gap-3.5">
           {icon && <div className="shrink-0">{icon}</div>}
@@ -76,7 +72,7 @@ export function ConfirmDialog({
         <div className="space-y-4">{children}</div>
 
         {footer && <div className="flex flex-wrap items-center justify-end gap-3 pt-1">{footer}</div>}
-      </motion.div>
+      </div>
     </div>
   );
 }

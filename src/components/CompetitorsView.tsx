@@ -615,7 +615,7 @@ export function CompetitorsView({
           </section>
 
           {/* Selected Competitor Inspector */}
-          <aside className="lg:col-span-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-5 lg:sticky lg:top-20">
+          <aside className="lg:col-span-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-5 lg:sticky lg:top-6">
             <div className="space-y-1">
               <div className="text-xs text-[var(--text-secondary)]">
                 {selectedProfile.archetype} · {selectedProfile.headquarters}

@@ -1317,6 +1317,52 @@ export function formatRate(perSec: number): string {
   return `${formatCurrency(perSec)}/s`;
 }
 
+const COMPACT_COUNT_SUFFIXES = [
+  '',
+  'K',
+  'M',
+  'B',
+  'T',
+  'Qa',
+  'Qi',
+  'Sx',
+  'Sp',
+  'Oc',
+  'No',
+  'Dc',
+] as const;
+
+export function formatCompactCount(
+  value: number,
+  compactFrom: number = 10_000
+): string {
+  if (!Number.isFinite(value)) {
+    return '0';
+  }
+  const sign = value < 0 ? '-' : '';
+  const abs = Math.abs(value);
+  if (abs < compactFrom) {
+    return `${sign}${Math.floor(abs).toLocaleString('en-US')}`;
+  }
+  const tier = Math.min(
+    COMPACT_COUNT_SUFFIXES.length - 1,
+    Math.floor(Math.log10(abs) / 3)
+  );
+  const scaled = abs / Math.pow(10, tier * 3);
+  const formatted = scaled.toFixed(2).replace(/\.?0+$/, '');
+  return `${sign}${formatted}${COMPACT_COUNT_SUFFIXES[tier]}`;
+}
+
+export function formatMultiplier(multiplier: number): string {
+  if (!Number.isFinite(multiplier)) {
+    return '1.00x';
+  }
+  if (Math.abs(multiplier) < 10_000) {
+    return `${multiplier.toFixed(2)}x`;
+  }
+  return `${formatCompactCount(multiplier, 10_000)}x`;
+}
+
 export function formatDuration(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
   const hours = Math.floor(safe / 3600);

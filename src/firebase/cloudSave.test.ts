@@ -7,7 +7,9 @@ import { buyBusiness, performClick } from '../game/engine.ts';
 import {
   assessCloudSaveSync,
   buildCloudSavePayload,
+  buildCloudSaveSummary,
   computeCloudSyncFingerprint,
+  formatCloudErrorMessage,
   parseAndValidateCloudSave,
   sanitizeUsernameBase,
   stripUndefinedForFirestore,
@@ -112,4 +114,56 @@ test('firestore.rules enforces Eight-Pillar invariants against security_spec', (
   assert.ok(rulesText.includes('incoming().revision == existing().revision + 1'));
   assert.ok(rulesText.includes('request.time'));
   assert.ok(rulesText.includes('existsAfter(/databases/$(database)/documents/alliances/$(allianceId)/members/$(request.auth.uid))'));
+});
+
+test('buildCloudSaveSummary & buildCloudSavePayload guard non-finite numbers and invalid revisions', () => {
+  const base = createInitialState(1_700_000_000_000);
+  const corrupt = {
+    ...base,
+    cash: Number.NaN,
+    prestigePoints: Number.POSITIVE_INFINITY,
+    businesses: {
+      ...base.businesses,
+      lemonade: {
+        ...base.businesses.lemonade,
+        owned: Number.NaN,
+      },
+    },
+  };
+
+  const summary = buildCloudSaveSummary(corrupt);
+  assert.equal(Number.isFinite(summary.cash), true);
+  assert.equal(Number.isFinite(summary.netWorth), true);
+  assert.equal(Number.isFinite(summary.incomePerSec), true);
+  assert.equal(Number.isInteger(summary.totalBusinessesOwned), true);
+  assert.equal(Number.isInteger(summary.prestigePoints), true);
+  assert.equal(summary.totalBusinessesOwned, 0);
+  assert.equal(summary.prestigePoints, 0);
+
+  const payload = buildCloudSavePayload({
+    ownerId: 'u_test',
+    state: corrupt,
+    nextRevision: Number.NaN,
+    clientSavedAt: Number.NaN,
+  });
+  assert.equal(payload.revision, 1);
+  assert.equal(Number.isFinite(payload.clientSavedAt), true);
+  assert.ok(payload.clientSavedAt > 0);
+});
+
+test('formatCloudErrorMessage extracts FirestoreErrorInfo JSON and maps quota/permission errors cleanly', () => {
+  const wrappedPerm = new Error(
+    JSON.stringify({
+      error: 'Missing or insufficient permissions.',
+      operationType: 'get',
+      path: 'usernames/bad name',
+      authInfo: { userId: 'u1' },
+    })
+  );
+  const formattedPerm = formatCloudErrorMessage(wrappedPerm);
+  assert.equal(formattedPerm.includes('authInfo'), false);
+  assert.match(formattedPerm, /Access denied/i);
+
+  const quotaErr = Object.assign(new Error('Quota exceeded.'), { code: 'resource-exhausted' });
+  assert.match(formatCloudErrorMessage(quotaErr), /quota/i);
 });

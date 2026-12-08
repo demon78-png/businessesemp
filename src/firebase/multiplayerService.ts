@@ -426,6 +426,9 @@ export async function sendFirebaseFriendRequest(params: {
   if (!targetClean) {
     throw new Error('Enter a player username.');
   }
+  if (!/^[a-z0-9_-]{3,24}$/.test(targetClean)) {
+    throw new Error('Username must be 3–24 characters using letters, numbers, underscores, or hyphens.');
+  }
 
   const usernamePath = `usernames/${targetClean}`;
   let targetUid = '';
@@ -594,13 +597,44 @@ export async function fetchFirebaseAlliances(): Promise<FirebaseAllianceItem[]> 
   }
 }
 
+export async function fetchFirebaseAllianceById(
+  allianceId: string
+): Promise<FirebaseAllianceItem | null> {
+  const cleanId = allianceId.trim();
+  if (!cleanId || !/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) {
+    return null;
+  }
+  const path = `alliances/${cleanId}`;
+  try {
+    const snap = await getDoc(doc(firestoreDb, 'alliances', cleanId));
+    if (!snap.exists()) {
+      return null;
+    }
+    const data = snap.data() as Record<string, unknown>;
+    return {
+      id: snap.id,
+      name: String(data.name ?? 'Alliance'),
+      tag: String(data.tag ?? 'ALLY'),
+      description: String(data.description ?? ''),
+      leaderUserId: String(data.leaderUserId ?? ''),
+      memberCount: Number(data.memberCount ?? 1),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
 export async function createFirebaseAlliance(params: {
   uid: string;
   username: string;
   name: string;
   tag: string;
   description: string;
+  currentAllianceId?: string;
 }): Promise<FirebaseAllianceItem> {
+  if (params.currentAllianceId && params.currentAllianceId.trim().length > 0) {
+    throw new Error('Leave your current alliance before founding a new one.');
+  }
   const cleanName = params.name.trim();
   const cleanTag = params.tag.trim().toUpperCase();
   const cleanDesc = params.description.trim() || 'Cooperative global syndicate alliance.';
@@ -664,7 +698,11 @@ export async function joinFirebaseAlliance(params: {
   username: string;
   allianceId: string;
   allianceTag: string;
+  currentAllianceId?: string;
 }): Promise<void> {
+  if (params.currentAllianceId && params.currentAllianceId.trim().length > 0) {
+    throw new Error('Leave your current alliance before joining another one.');
+  }
   const path = `alliances/${params.allianceId}`;
   try {
     const batch = writeBatch(firestoreDb);

@@ -1,5 +1,5 @@
 import { Crown, Settings } from 'lucide-react';
-import { formatCurrency, formatRate } from '../../game/formulas';
+import { formatCompactCount, formatCurrency, formatRate } from '../../game/formulas';
 import { formatExactCurrency, formatExactRate } from '../ui/numberFormatting';
 import { PWAInstallButton } from '../PWAInstallButton';
 import type { TabId } from '../../types/game';
@@ -25,7 +25,10 @@ export function TopHud({
   const currentRoute = getNavItemById(activeTab);
 
   return (
-    <header className="sticky top-0 z-30 h-[52px] md:h-16 px-3 sm:px-6 border-b border-[var(--border-subtle)] bg-[var(--bg-secondary)]/95 backdrop-blur-md flex items-center justify-between gap-2 sm:gap-6">
+    <header
+      data-testid="top-hud"
+      className="sticky top-0 md:static shrink-0 z-30 h-[52px] md:h-16 px-3 sm:px-6 border-b border-[var(--border-subtle)] bg-[var(--bg-secondary)]/95 backdrop-blur-md flex items-center justify-between gap-2 sm:gap-6"
+    >
       {/* Left: Page Title on desktop/tablet, compact live financial readout on mobile */}
       <div className="flex items-center gap-2 sm:gap-5 min-w-0">
         <span className="hidden lg:inline-block font-display text-base font-semibold tracking-tight text-[var(--text-primary)] whitespace-nowrap shrink-0">
@@ -87,7 +90,12 @@ export function TopHud({
           <Crown className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span className="hidden sm:inline">Progression</span>
           {claimablePrestige > 0 && (
-            <span className="font-mono-num font-bold">+{claimablePrestige}</span>
+            <span
+              title={`+${claimablePrestige.toLocaleString()} claimable prestige points`}
+              className="font-mono-num font-bold"
+            >
+              +{formatCompactCount(claimablePrestige, 1_000)}
+            </span>
           )}
         </button>
 

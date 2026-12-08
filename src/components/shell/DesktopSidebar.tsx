@@ -1,5 +1,6 @@
 import { Crown, Save } from 'lucide-react';
 import type { CloudSyncStatus } from '../../firebase/FirebaseProvider';
+import { formatCompactCount, formatMultiplier } from '../../game/formulas';
 import type { TabId } from '../../types/game';
 import { DESKTOP_NAV_ITEMS } from './navigation';
 import { NAV_ICONS } from './navIcons';
@@ -51,7 +52,10 @@ export function DesktopSidebar({
   const cloudStatus = getCloudStatusLabel(syncStatus, cloudRevision);
 
   return (
-    <aside className="hidden md:flex md:w-64 md:shrink-0 md:flex-col md:sticky md:top-0 md:h-screen border-r border-[var(--border-subtle)] bg-[var(--bg-secondary)]">
+    <aside
+      data-testid="desktop-sidebar"
+      className="hidden md:flex md:w-64 md:shrink-0 md:flex-col md:h-full md:min-h-0 md:overflow-hidden border-r border-[var(--border-subtle)] bg-[var(--bg-secondary)]"
+    >
       {/* Brand Header */}
       <div className="h-16 px-5 border-b border-[var(--border-subtle)] flex items-center gap-3 shrink-0">
         <div className="w-9 h-9 rounded-xl bg-[#D6AD55]/14 border border-[#D6AD55]/35 flex items-center justify-center text-[var(--accent-gold)] shrink-0">
@@ -65,7 +69,7 @@ export function DesktopSidebar({
       {/* Scrollable Navigation Links */}
       <nav
         aria-label="Primary navigation"
-        className="flex-1 overflow-y-auto p-3 space-y-1"
+        className="flex-1 min-h-0 overflow-y-auto p-3 space-y-1"
       >
         {DESKTOP_NAV_ITEMS.map((item) => {
           const Icon = NAV_ICONS[item.id];
@@ -97,8 +101,11 @@ export function DesktopSidebar({
                 <span className="truncate">{item.label}</span>
               </span>
               {item.id === 'prestige' && claimablePrestige > 0 && (
-                <span className="font-mono-num text-xs font-bold text-[var(--accent-gold)] shrink-0">
-                  +{claimablePrestige}
+                <span
+                  title={`+${claimablePrestige.toLocaleString()} claimable prestige`}
+                  className="font-mono-num text-xs font-bold text-[var(--accent-gold)] shrink-0"
+                >
+                  +{formatCompactCount(claimablePrestige, 1_000)}
                 </span>
               )}
             </button>
@@ -110,8 +117,11 @@ export function DesktopSidebar({
       <div className="p-4 border-t border-[var(--border-subtle)] space-y-2.5 text-xs text-[var(--text-secondary)] shrink-0">
         <div className="flex items-center justify-between">
           <span>Prestige Bonus</span>
-          <span className="font-mono-num text-[var(--accent-gold)] font-semibold">
-            {prestigeMultiplier.toFixed(2)}x
+          <span
+            title={`${prestigeMultiplier.toLocaleString()}x`}
+            className="font-mono-num text-[var(--accent-gold)] font-semibold"
+          >
+            {formatMultiplier(prestigeMultiplier)}
           </span>
         </div>
         <div className="flex items-center justify-between">

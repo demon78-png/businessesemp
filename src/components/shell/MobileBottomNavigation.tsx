@@ -1,4 +1,5 @@
 import { LayoutGrid } from 'lucide-react';
+import { formatCompactCount } from '../../game/formulas';
 import type { TabId } from '../../types/game';
 import {
   MOBILE_PRIMARY_TAB_IDS,
@@ -77,14 +78,14 @@ export function MobileBottomNavigation({
               className="absolute top-0 w-7 h-0.5 rounded-full bg-[var(--accent-emerald)]"
             />
           )}
-          <span className="relative inline-flex items-center justify-center">
+          <span className="relative inline-flex items-center justify-center max-w-full">
             <LayoutGrid className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
             {claimablePrestige > 0 && (
               <span
-                aria-label={`${claimablePrestige} claimable prestige`}
-                className="ml-0.5 font-mono-num text-[10px] font-bold text-[var(--accent-gold)]"
+                aria-label={`${claimablePrestige.toLocaleString()} claimable prestige`}
+                className="ml-0.5 font-mono-num text-[9px] font-bold text-[var(--accent-gold)] truncate max-w-[44px]"
               >
-                +{claimablePrestige}
+                +{formatCompactCount(claimablePrestige, 1_000)}
               </span>
             )}
           </span>

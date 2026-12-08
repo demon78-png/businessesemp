@@ -1,5 +1,11 @@
 import { AlertTriangle, Clock, Crown } from 'lucide-react';
-import { formatCurrency, formatDuration, formatRate } from '../game/formulas';
+import {
+  formatCompactCount,
+  formatCurrency,
+  formatDuration,
+  formatMultiplier,
+  formatRate,
+} from '../game/formulas';
 import type { OfflineEarningsSummary } from '../types/game';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 
@@ -113,16 +119,18 @@ export function PrestigeConfirmModal({
       <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
         You will claim{' '}
         <strong className="font-mono-num text-[var(--accent-gold)]">
-          +{claimablePoints} Prestige Point(s)
+          +{formatCompactCount(claimablePoints)} Prestige Point(s)
         </strong>
         , raising your permanent multiplier to{' '}
         <strong className="font-mono-num text-[var(--accent-emerald)]">
-          {newMultiplier.toFixed(2)}x
+          {formatMultiplier(newMultiplier)}
         </strong>{' '}
         and starting the next run with{' '}
-        <strong className="font-mono-num text-[var(--accent-blue)]">{headStartRp} RP</strong>. Your
-        Corporate Rank, XP, and Achievements stay intact while cash, businesses, finance, staff,
-        global branches, and researched tech nodes reset.
+        <strong className="font-mono-num text-[var(--accent-blue)]">
+          {formatCompactCount(headStartRp)} RP
+        </strong>
+        . Your Corporate Rank, XP, and Achievements stay intact while cash, businesses, finance,
+        staff, global branches, and researched tech nodes reset.
       </p>
     </ConfirmDialog>
   );

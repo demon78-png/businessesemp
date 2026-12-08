@@ -57,7 +57,6 @@ export function useHoldToBuy({
   const captureElementRef = useRef<HTMLButtonElement | null>(null);
   const suppressNextClickRef = useRef(false);
   const clickResetTimerRef = useRef<number | null>(null);
-  const pulseTimerRef = useRef<number | null>(null);
 
   const [snapshot, setSnapshot] = useState<HoldToBuyStateSnapshot>({
     phase: 'idle',
@@ -68,12 +67,6 @@ export function useHoldToBuy({
 
   const triggerPulse = useCallback(() => {
     setPulseKey((prev) => prev + 1);
-    if (pulseTimerRef.current !== null) {
-      window.clearTimeout(pulseTimerRef.current);
-    }
-    pulseTimerRef.current = window.setTimeout(() => {
-      pulseTimerRef.current = null;
-    }, HOLD_TO_BUY_CONFIG.pulseDurationMs);
   }, []);
 
   const controllerRef = useRef<HoldToBuyController | null>(null);
@@ -130,8 +123,11 @@ export function useHoldToBuy({
   useEffect(() => {
     if (disabled) {
       stopHold();
+      if (suppressNextClickRef.current) {
+        scheduleClickSuppressionReset();
+      }
     }
-  }, [disabled, stopHold]);
+  }, [disabled, scheduleClickSuppressionReset, stopHold]);
 
   // Global window/visibility safeguards while a hold is active (handles release outside button or tab switch)
   useEffect(() => {
@@ -170,9 +166,6 @@ export function useHoldToBuy({
       releaseCaptureIfNeeded();
       if (clickResetTimerRef.current !== null) {
         window.clearTimeout(clickResetTimerRef.current);
-      }
-      if (pulseTimerRef.current !== null) {
-        window.clearTimeout(pulseTimerRef.current);
       }
     };
   }, [releaseCaptureIfNeeded]);

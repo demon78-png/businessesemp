@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import {
   buildHistoryChartSeries,
+  calculateBusinessIncomeDistribution,
   calculateCashFlowWaterfall,
   calculateIndustryBreakdown,
   calculatePortfolioEfficiencySummary,
@@ -34,6 +35,7 @@ import { COUNTRY_MARKETS } from '../game/globalCatalog';
 import { MAX_EMPLOYEES } from '../game/hrCatalog';
 import type { GameState } from '../types/game';
 import { BusinessIcon, getIndustryVisualStyle } from './BusinessIcon';
+import { BusinessIncomeDistributionCard } from './stats/BusinessIncomeDistributionCard';
 import {
   EmptyState,
   MetricCard,
@@ -92,6 +94,10 @@ export const StatsView = React.memo(function StatsView({ state }: StatsViewProps
   const marketCompetition = calculateMarketCompetitionSummary(state);
 
   const industrySlices = useMemo(() => calculateIndustryBreakdown(state), [state]);
+  const businessDistribution = useMemo(
+    () => calculateBusinessIncomeDistribution(state),
+    [state]
+  );
   const waterfall = useMemo(() => calculateCashFlowWaterfall(state), [state]);
   const efficiency = useMemo(() => calculatePortfolioEfficiencySummary(state), [state]);
   const historySeries = useMemo(
@@ -323,6 +329,9 @@ export const StatsView = React.memo(function StatsView({ state }: StatsViewProps
           ))}
         </SectionCard>
       </div>
+
+      {/* Recharts Income Distribution Across All Owned Businesses */}
+      <BusinessIncomeDistributionCard distribution={businessDistribution} />
 
       {/* Historical Net Worth & Cash Flow Trajectory */}
       <SectionCard

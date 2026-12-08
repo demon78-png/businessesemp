@@ -1,7 +1,6 @@
 import { ALL_BUSINESSES, INDUSTRIES } from './catalog';
 import {
   calculateBusinessIncomePerSec,
-  calculateGlobalExpansionSummary,
   calculateHRModifiers,
   calculateNetCashFlowPerSec,
   calculateTotalAssets,
@@ -88,18 +87,19 @@ export function calculateIndustryBreakdown(state: GameState): IndustryRevenueSli
     bucket.incomePerSec += bizIncome;
     bucket.ownedUnits += owned;
     bucket.activeBusinesses += 1;
-    totalIncome += bizIncome;
+    totalIncome += Math.max(0, bizIncome);
   }
 
   const slices: IndustryRevenueSlice[] = [];
   for (const [industryId, bucket] of buckets.entries()) {
     if (bucket.ownedUnits <= 0 && bucket.incomePerSec <= 0) continue;
+    const positiveBucketIncome = Math.max(0, bucket.incomePerSec);
     slices.push({
       industryId,
       industryName: bucket.industryName,
       color: getIndustryChartColor(industryId),
       incomePerSec: bucket.incomePerSec,
-      sharePct: totalIncome > 0 ? (bucket.incomePerSec / totalIncome) * 100 : 0,
+      sharePct: totalIncome > 0 ? (positiveBucketIncome / totalIncome) * 100 : 0,
       ownedUnits: bucket.ownedUnits,
       activeBusinesses: bucket.activeBusinesses,
     });
@@ -169,11 +169,10 @@ export function calculatePortfolioEfficiencySummary(
   const operating = calculateTotalOperatingCostPerSec(state);
   const net = calculateNetCashFlowPerSec(state);
   const assets = calculateTotalAssets(state);
-  const globalSummary = calculateGlobalExpansionSummary(state);
 
   const grossMarginPct = gross > 0 ? ((gross - operating) / gross) * 100 : 0;
   const netMarginPct = gross > 0 ? (net / gross) * 100 : 0;
-  const effectiveAssets = Math.max(1, assets + globalSummary.branchAssetValue * 0);
+  const effectiveAssets = Math.max(1, assets);
   const annualizedReturnOnAssetsPct =
     assets > 0 ? ((net * 3600) / effectiveAssets) * 100 : 0;
 
@@ -292,3 +291,139 @@ export function buildHistoryChartSeries(
     peakNetFlow,
   };
 }
+
+export interface BusinessIncomeDistributionEntry {
+  businessId: string;
+  name: string;
+  shortName: string;
+  industryId: IndustryId;
+  industryName: string;
+  owned: number;
+  level: number;
+  isShutdown: boolean;
+  incomePerSec: number;
+  sharePct: number;
+  color: string;
+  fill: string;
+}
+
+export interface BusinessIncomeDistributionSummary {
+  entries: BusinessIncomeDistributionEntry[];
+  donutEntries: BusinessIncomeDistributionEntry[];
+  totalIncomePerSec: number;
+  ownedBusinessCount: number;
+  totalUnits: number;
+}
+
+const BUSINESS_DISTRIBUTION_COLORS = [
+  '#19C995',
+  '#38A9F4',
+  '#D6AD55',
+  '#A78BFA',
+  '#2DD4BF',
+  '#FB923C',
+  '#F472B6',
+  '#60A5FA',
+  '#FACC15',
+  '#34D399',
+  '#818CF8',
+  '#F87171',
+] as const;
+
+export function calculateBusinessIncomeDistribution(
+  state: GameState
+): BusinessIncomeDistributionSummary {
+  const rawRows: {
+    businessId: string;
+    name: string;
+    shortName: string;
+    industryId: IndustryId;
+    industryName: string;
+    owned: number;
+    level: number;
+    isShutdown: boolean;
+    incomePerSec: number;
+  }[] = [];
+
+  let totalIncomePerSec = 0;
+  let totalUnits = 0;
+
+  for (const biz of ALL_BUSINESSES) {
+    const pState = state.businesses[biz.id];
+    const owned = pState?.owned ?? 0;
+    if (owned <= 0) continue;
+
+    const income = calculateBusinessIncomePerSec(biz, state);
+    totalIncomePerSec += Math.max(0, income);
+    totalUnits += owned;
+
+    rawRows.push({
+      businessId: biz.id,
+      name: biz.name,
+      shortName: biz.name.length > 22 ? `${biz.name.slice(0, 20)}…` : biz.name,
+      industryId: biz.industryId,
+      industryName: biz.industry,
+      owned,
+      level: pState?.level ?? 1,
+      isShutdown: Boolean(pState?.isShutdown),
+      incomePerSec: income,
+    });
+  }
+
+  rawRows.sort(
+    (a, b) =>
+      b.incomePerSec - a.incomePerSec ||
+      b.owned - a.owned ||
+      a.name.localeCompare(b.name)
+  );
+
+  const entries: BusinessIncomeDistributionEntry[] = rawRows.map((row, idx) => {
+    const color = BUSINESS_DISTRIBUTION_COLORS[idx % BUSINESS_DISTRIBUTION_COLORS.length];
+    return {
+      ...row,
+      sharePct:
+        totalIncomePerSec > 0
+          ? (Math.max(0, row.incomePerSec) / totalIncomePerSec) * 100
+          : 0,
+      color,
+      fill: color,
+    };
+  });
+
+  const positiveEntries = entries.filter((e) => e.incomePerSec > 0);
+  let donutEntries: BusinessIncomeDistributionEntry[];
+  if (positiveEntries.length <= 10) {
+    donutEntries = positiveEntries;
+  } else {
+    const head = positiveEntries.slice(0, 9);
+    const tail = positiveEntries.slice(9);
+    const tailIncome = tail.reduce((sum, e) => sum + e.incomePerSec, 0);
+    const tailUnits = tail.reduce((sum, e) => sum + e.owned, 0);
+    donutEntries = [
+      ...head,
+      {
+        businessId: '__other__',
+        name: `Other (${tail.length} businesses)`,
+        shortName: `Other (${tail.length})`,
+        industryId: tail[0].industryId,
+        industryName: 'Multiple Industries',
+        owned: tailUnits,
+        level: 1,
+        isShutdown: false,
+        incomePerSec: tailIncome,
+        sharePct: totalIncomePerSec > 0 ? (tailIncome / totalIncomePerSec) * 100 : 0,
+        color: '#64748B',
+        fill: '#64748B',
+      },
+    ];
+  }
+
+  return {
+    entries,
+    donutEntries,
+    totalIncomePerSec,
+    ownedBusinessCount: entries.length,
+    totalUnits,
+  };
+}
+

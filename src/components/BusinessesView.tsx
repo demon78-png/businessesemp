@@ -200,7 +200,13 @@ const BusinessRow = React.memo(function BusinessRow({
           disabled={!unlocked || !affordable || effectiveQuantity <= 0}
           onPurchase={() => onBuy(business.id, effectiveQuantity)}
           data-testid={`buy-${business.id}`}
-          aria-label={`Buy ${effectiveQuantity} ${business.name} for ${formatCurrency(totalCost)}`}
+          aria-label={
+            !unlocked
+              ? `${business.name} is locked`
+              : effectiveQuantity <= 0
+                ? `Cannot afford 1 ${business.name} (${formatCurrency(totalCost)} needed)`
+                : `Buy ${effectiveQuantity} ${business.name} for ${formatCurrency(totalCost)}`
+          }
           className={`min-h-[42px] px-4 py-2 rounded-lg text-sm font-semibold font-mono-num transition-colors whitespace-nowrap flex items-center gap-2 ${
             unlocked && affordable && effectiveQuantity > 0
               ? 'bg-[var(--accent-emerald)] hover:brightness-105 text-[#05121B] cursor-pointer'
@@ -547,7 +553,7 @@ export const BusinessesView = React.memo(function BusinessesView({
 
             const currentNet = calculateBusinessIncomePerSec(biz, state);
             const unitNet = calculateUnitNetIncomePerSec(biz, state);
-            const expectedGain = unitNet * Math.max(1, effectiveQty);
+            const expectedGain = effectiveQty > 0 ? unitNet * effectiveQty : 0;
 
             const manager = getManagerForBusiness(biz.id);
             const managerHired = manager ? Boolean(state.managers[manager.id]) : false;

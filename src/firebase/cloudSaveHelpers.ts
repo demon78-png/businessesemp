@@ -84,13 +84,18 @@ export function clampBound(num: number, max: number): number {
 }
 
 export function buildCloudSaveSummary(state: GameState): CloudSaveSummary {
-  const totalUnits = Object.values(state.businesses).reduce((sum, b) => sum + b.owned, 0);
+  const totalUnits = Object.values(state.businesses).reduce(
+    (sum, b) => sum + (Number.isFinite(b.owned) ? b.owned : 0),
+    0
+  );
+  const safeTotalUnits = Number.isFinite(totalUnits) ? Math.floor(totalUnits) : 0;
+  const safePrestige = Number.isFinite(state.prestigePoints) ? Math.floor(state.prestigePoints) : 0;
   return {
     cash: clampBound(state.cash, 1e18),
     netWorth: clampBound(calculateNetWorth(state), 1e18),
     incomePerSec: clampBound(calculateTotalIncomePerSec(state), 1e15),
-    totalBusinessesOwned: Math.min(10_000_000, Math.max(0, Math.floor(totalUnits))),
-    prestigePoints: Math.min(10_000_000, Math.max(0, Math.floor(state.prestigePoints))),
+    totalBusinessesOwned: Math.min(10_000_000, Math.max(0, safeTotalUnits)),
+    prestigePoints: Math.min(10_000_000, Math.max(0, safePrestige)),
   };
 }
 
@@ -153,11 +158,18 @@ export function buildCloudSavePayload(params: {
   nextRevision: number;
   clientSavedAt?: number;
 }): CloudSaveDocumentPayload {
-  const clientSavedAt = params.clientSavedAt ?? Date.now();
+  const clientSavedAt =
+    typeof params.clientSavedAt === 'number' && Number.isFinite(params.clientSavedAt) && params.clientSavedAt >= 0
+      ? Math.floor(params.clientSavedAt)
+      : Date.now();
+  const safeRevision =
+    typeof params.nextRevision === 'number' && Number.isFinite(params.nextRevision)
+      ? Math.max(1, Math.floor(params.nextRevision))
+      : 1;
   const sanitized = sanitizeState({ ...params.state, lastSavedAt: clientSavedAt }, clientSavedAt);
   return {
     ownerId: params.ownerId,
-    revision: Math.max(1, Math.floor(params.nextRevision)),
+    revision: safeRevision,
     schemaVersion: CLOUD_SAVE_SCHEMA_VERSION,
     clientSavedAt,
     summary: buildCloudSaveSummary(sanitized),
@@ -252,4 +264,67 @@ export function assessCloudSaveSync(
   }
 
   return 'conflict';
+}
+
+export function formatCloudErrorMessage(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '')
+      : '';
+  let msg = error instanceof Error ? error.message : String(error ?? 'Authentication failed.');
+
+  // Extract inner message if thrown via handleFirestoreError(JSON.stringify(FirestoreErrorInfo))
+  if (msg.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(msg) as { error?: unknown };
+      if (typeof parsed?.error === 'string' && parsed.error.trim().length > 0) {
+        msg = parsed.error.trim();
+      }
+    } catch {
+      // Keep original message if not valid JSON
+    }
+  }
+
+  const lower = msg.toLowerCase();
+  if (code === 'resource-exhausted' || lower.includes('quota exceeded') || lower.includes('resource-exhausted')) {
+    return 'Cloud service quota temporarily reached. Your local save remains safe—please try syncing again later.';
+  }
+  if (code === 'permission-denied' || lower.includes('missing or insufficient permissions')) {
+    return 'Access denied for that Cloud Firestore operation. Verify your email or sign in again.';
+  }
+  if (code === 'unavailable' || lower.includes('client is offline')) {
+    return 'Cloud service is temporarily unavailable. Check your connection and try again.';
+  }
+
+  switch (code) {
+    case 'auth/email-already-in-use':
+      return 'An account already exists for that email address. Sign in instead or reset your password.';
+    case 'auth/invalid-email':
+      return 'Please enter a valid email address.';
+    case 'auth/weak-password':
+      return 'Password must be at least 6 characters long.';
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Incorrect email or password.';
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Please wait a moment and try again.';
+    case 'auth/operation-not-allowed':
+      return 'Email/Password sign-in is not yet enabled on the Firebase project. Enable Email/Password under Firebase Console → Authentication → Sign-in method, or use Continue with Google.';
+    case 'auth/popup-closed-by-user':
+      return 'Google sign-in popup was closed before finishing.';
+    case 'auth/popup-blocked':
+      return 'Popup was blocked by the browser. Allow popups for this site or sign in with email and password.';
+    case 'auth/unauthorized-domain': {
+      const host =
+        typeof window !== 'undefined' && window.location?.hostname
+          ? window.location.hostname
+          : 'this domain';
+      return `Domain "${host}" must be added to Firebase Console → Authentication → Settings → Authorized domains before using popup sign-in.`;
+    }
+    case 'auth/network-request-failed':
+      return 'Network error communicating with Firebase Authentication.';
+    default:
+      return msg.replace(/^Firebase:\s*/i, '').replace(/\s*\(auth\/[^)]+\)\.?$/i, '') || 'Authentication error.';
+  }
 }

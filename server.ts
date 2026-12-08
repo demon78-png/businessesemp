@@ -84,12 +84,7 @@ async function startServer() {
       server: {
         middlewareMode: true,
         allowedHosts: true,
-        hmr: disableHmr
-          ? false
-          : {
-              server: httpServer,
-              path: '/vite-hmr',
-            },
+        hmr: !disableHmr,
         ws: disableHmr
           ? false
           : {

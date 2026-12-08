@@ -30,6 +30,7 @@ import { buildCloudSaveSummary } from '../firebase/cloudSaveHelpers';
 import {
   computeFirebaseLeague,
   createFirebaseAlliance,
+  fetchFirebaseAllianceById,
   fetchFirebaseAllianceMembers,
   fetchFirebaseAlliances,
   fetchFirebaseFriendRequests,
@@ -160,23 +161,24 @@ export function MultiplayerView({
   const loadFirestoreSocialData = useCallback(async () => {
     if (!fb.user || !fb.emailVerified || !fb.networkOnline) return;
     try {
-      const [lbRows, frRows, allyRows] = await Promise.all([
+      const targetAllianceId = fb.profile?.allianceId ?? '';
+      const [lbRows, frRows, allyRows, activeAlly, mems] = await Promise.all([
         fetchFirebaseLeaderboard(50),
         fetchFirebaseFriendRequests(fb.user.uid),
         fetchFirebaseAlliances(),
+        targetAllianceId ? fetchFirebaseAllianceById(targetAllianceId) : Promise.resolve(null),
+        targetAllianceId ? fetchFirebaseAllianceMembers(targetAllianceId) : Promise.resolve([]),
       ]);
+      const mergedAlliances =
+        activeAlly && !allyRows.some((a) => a.id === activeAlly.id)
+          ? [activeAlly, ...allyRows]
+          : allyRows;
       setLeaderboard(lbRows);
       setFriendRequests(frRows);
-      setAlliances(allyRows);
-      if (fb.profile?.allianceId) {
-        const mems = await fetchFirebaseAllianceMembers(fb.profile.allianceId);
-        setAllianceMembers(mems);
-      } else {
-        setAllianceMembers([]);
-      }
+      setAlliances(mergedAlliances);
+      setAllianceMembers(mems);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to load Firestore multiplayer directory.';
-      setErrorBanner(msg);
+      setErrorBanner(mapFirebaseAuthError(err) || 'Failed to load Firestore multiplayer directory.');
     }
   }, [fb.user, fb.emailVerified, fb.networkOnline, fb.profile?.allianceId]);
 
@@ -201,7 +203,7 @@ export function MultiplayerView({
       activeAllianceId,
       (msgs) => setAllianceMessages(msgs),
       (err) => {
-        setErrorBanner(err instanceof Error ? err.message : 'Unable to stream alliance chat.');
+        setErrorBanner(mapFirebaseAuthError(err) || 'Unable to stream alliance chat.');
       }
     );
     return unsubscribe;
@@ -305,6 +307,7 @@ export function MultiplayerView({
         name: allianceName,
         tag: allianceTag,
         description: allianceDesc,
+        currentAllianceId: fb.profile!.allianceId,
       });
       setAllianceName('');
       setAllianceTag('');
@@ -323,6 +326,7 @@ export function MultiplayerView({
         username: fb.profile!.username,
         allianceId: ally.id,
         allianceTag: ally.tag,
+        currentAllianceId: fb.profile!.allianceId,
       });
       await fb.refreshProfile(state);
       await loadFirestoreSocialData();
@@ -1545,8 +1549,13 @@ export function MultiplayerView({
                   </button>
                   <button
                     type="button"
-                    disabled={fb.syncStatus === 'syncing' || !fb.networkOnline}
-                    onClick={() => void fb.restoreCloudSave()}
+                    disabled={fb.syncStatus === 'syncing' || busyAction === 'restore_cloud' || !fb.networkOnline}
+                    onClick={() =>
+                      void runAction('restore_cloud', async () => {
+                        await fb.restoreCloudSave();
+                        await loadFirestoreSocialData();
+                      })
+                    }
                     className="min-h-[38px] px-3.5 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:border-[var(--accent-blue)] text-xs font-semibold text-[var(--text-primary)] cursor-pointer"
                   >
                     Restore From Cloud

@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
 import { Crown, Save, X } from 'lucide-react';
 import type { CloudSyncStatus } from '../../firebase/FirebaseProvider';
+import { formatCompactCount, formatMultiplier } from '../../game/formulas';
 import type { TabId } from '../../types/game';
 import { MOBILE_MORE_ITEMS } from './navigation';
 import { NAV_ICONS } from './navIcons';
@@ -53,30 +53,22 @@ export function MobileMoreDrawer({
               ? 'Sync Error'
               : 'Local Save';
 
+  if (!open) return null;
+
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          role="dialog"
-          aria-modal="true"
-          aria-label="More empire destinations"
-          data-testid="mobile-nav-drawer"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.16 }}
-          className="md:hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-end justify-center"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) onClose();
-          }}
-        >
-          <motion.div
-            initial={{ y: 24, opacity: 0.95 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 24, opacity: 0 }}
-            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="w-full max-w-lg max-h-[85dvh] rounded-t-2xl border-t border-x border-[var(--border-subtle)] bg-[var(--bg-secondary)] flex flex-col shadow-2xl pb-[env(safe-area-inset-bottom)]"
-          >
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="More empire destinations"
+      data-testid="mobile-nav-drawer"
+      className="animate-view-enter md:hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-end justify-center"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="animate-sheet-enter w-full max-w-lg max-h-[85dvh] rounded-t-2xl border-t border-x border-[var(--border-subtle)] bg-[var(--bg-secondary)] flex flex-col shadow-2xl pb-[env(safe-area-inset-bottom)]"
+      >
             {/* Drag affordance & Sheet Header */}
             <div className="pt-2.5 px-4 pb-3 border-b border-[var(--border-subtle)] flex flex-col gap-2 shrink-0">
               <div
@@ -139,7 +131,7 @@ export function MobileMoreDrawer({
                     </span>
                     {item.id === 'prestige' && claimablePrestige > 0 && (
                       <span className="font-mono-num text-xs font-bold text-[var(--accent-gold)] shrink-0">
-                        +{claimablePrestige}
+                        +{formatCompactCount(claimablePrestige, 1_000)}
                       </span>
                     )}
                   </button>
@@ -153,7 +145,7 @@ export function MobileMoreDrawer({
                 <span>
                   Prestige:{' '}
                   <strong className="font-mono-num text-[var(--accent-gold)]">
-                    {prestigeMultiplier.toFixed(2)}x
+                    {formatMultiplier(prestigeMultiplier)}
                   </strong>
                 </span>
                 <span className="font-mono-num text-[var(--text-secondary)]">{syncText}</span>
@@ -170,9 +162,7 @@ export function MobileMoreDrawer({
                 <span>Save Progress</span>
               </button>
             </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+          </div>
+        </div>
   );
 }
