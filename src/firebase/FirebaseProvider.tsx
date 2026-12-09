@@ -8,12 +8,10 @@ import React, {
   useState,
 } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { disableNetwork, enableNetwork } from 'firebase/firestore';
 import {
   firebaseAuth,
   firebaseDatabaseId,
   firebaseProjectId,
-  firestoreDb,
   testFirestoreConnection,
 } from './config';
 import {
@@ -126,23 +124,15 @@ export function FirebaseProvider({
       setSyncStatus((prev) =>
         prev === 'offline_queued' || prev === 'error' ? 'local_only' : prev
       );
-      void enableNetwork(firestoreDb)
-        .then(() => testFirestoreConnection())
-        .then((res) => {
-          setFirestoreReachable(res.online);
-        })
-        .catch(() => {
-          // Ignore transient network recovery errors
-        });
+      void testFirestoreConnection().then((res) => {
+        setFirestoreReachable(res.online);
+      });
     };
     const handleOffline = () => {
       setNetworkOnline(false);
       if (firebaseAuth.currentUser?.emailVerified) {
         setSyncStatus('offline_queued');
       }
-      void disableNetwork(firestoreDb).catch(() => {
-        // Ignore disableNetwork errors
-      });
     };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
@@ -331,7 +321,7 @@ export function FirebaseProvider({
     return unsubscribe;
   }, [hydrateVerifiedAccount]);
 
-  // Reconnect & debounced background cloud save
+  // Debounced background cloud save when tab is visible and online
   useEffect(() => {
     if (
       !user ||
@@ -344,28 +334,39 @@ export function FirebaseProvider({
       return;
     }
     const timer = window.setInterval(() => {
-      if (!navigator.onLine) return;
+      if (
+        !navigator.onLine ||
+        (typeof document !== 'undefined' && document.visibilityState !== 'visible')
+      ) {
+        return;
+      }
       const current = latestStateGetterRef.current();
       const fp = computeCloudSyncFingerprint(current);
       if (lastPushedFingerprintRef.current !== fp) {
         void syncNow(current, false);
       }
-    }, 12_000);
+    }, 30_000);
     return () => window.clearInterval(timer);
   }, [user, networkOnline, firestoreReachable, syncStatus, syncNow]);
 
-  // Update online presence cleanly on visibility changes (avoid aborted writes in beforeunload)
+  // Refresh online presence only when returning to an active visible tab
+  // (firing Firestore writes on 'hidden' causes Chrome to abort the WebChannel Write XHR during suspension/unload)
   useEffect(() => {
     if (!user || !user.emailVerified) return;
     const uid = user.uid;
+    let lastPresencePingAt = Date.now();
 
     const handleVisibility = () => {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-      if (document.visibilityState === 'visible') {
-        void updateFirebasePresence(uid, true);
-      } else {
-        void updateFirebasePresence(uid, false);
+      if (
+        document.visibilityState !== 'visible' ||
+        (typeof navigator !== 'undefined' && !navigator.onLine)
+      ) {
+        return;
       }
+      const now = Date.now();
+      if (now - lastPresencePingAt < 15_000) return;
+      lastPresencePingAt = now;
+      void updateFirebasePresence(uid, true);
     };
 
     document.addEventListener('visibilitychange', handleVisibility);

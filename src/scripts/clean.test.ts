@@ -6,8 +6,45 @@ import os from 'node:os';
 import path from 'node:path';
 import { CLEAN_TARGETS, REPO_ROOT, cleanGeneratedArtifacts } from '../../scripts/clean.mjs';
 
-test('Phase 3 clean script removes generated outputs, preserves source/user data, and handles repeated/missing runs', () => {
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bizemp-clean-test-'));
+function seedProtectedProjectFiles(rootDir: string) {
+  const dirs = [
+    path.join(rootDir, 'src', 'game'),
+    path.join(rootDir, 'public', 'assets', 'aistudio'),
+    path.join(rootDir, '.data'),
+    path.join(rootDir, '.git', 'refs'),
+  ];
+  for (const dir of dirs) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+
+  const protectedFiles: Record<string, string> = {
+    'src/App.tsx': 'export function App() { return null; }',
+    'src/game/engine.ts': 'export const engine = true;',
+    'public/favicon.svg': '<svg></svg>',
+    'public/assets/aistudio/README.md': 'protected prompt asset',
+    '.env': 'SESSION_SECRET=local-dev',
+    '.env.local': 'VITE_CUSTOM=1',
+    'firebase-applet-config.json': '{"projectId":"demo-project"}',
+    'firestore.rules': "rules_version = '2';",
+    'firebase-blueprint.json': '{"entities":{}}',
+    '.data/multiplayer-db.json': '{"users":[]}',
+    'package.json': '{"name":"business-empire"}',
+    'bun.lock': '# lockfile',
+    'package-lock.json': '{"lockfileVersion":3}',
+    '.git/HEAD': 'ref: refs/heads/main\n',
+    'server.ts': 'console.log("entry");',
+    'vite.config.ts': 'export default {};',
+  };
+
+  for (const [relPath, contents] of Object.entries(protectedFiles)) {
+    fs.writeFileSync(path.join(rootDir, ...relPath.split('/')), contents);
+  }
+
+  return Object.keys(protectedFiles);
+}
+
+test('Phase 3 clean script removes only generated outputs and protects source, public assets, env, Firebase config, saves, lockfiles, and git metadata', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bizemp-clean-isolated-'));
   try {
     // Seed generated artifacts
     fs.mkdirSync(path.join(tmpRoot, 'dist', 'assets'), { recursive: true });
@@ -18,38 +55,32 @@ test('Phase 3 clean script removes generated outputs, preserves source/user data
     fs.writeFileSync(path.join(tmpRoot, 'dev-dist', 'sw.js'), '// dev sw');
     fs.writeFileSync(path.join(tmpRoot, 'server.js'), '// compiled server');
 
-    // Seed protected files & user data that MUST NOT be deleted
-    fs.mkdirSync(path.join(tmpRoot, 'src'), { recursive: true });
-    fs.writeFileSync(path.join(tmpRoot, 'src', 'App.tsx'), 'export function App() {}');
-    fs.mkdirSync(path.join(tmpRoot, '.data'), { recursive: true });
-    fs.writeFileSync(path.join(tmpRoot, '.data', 'multiplayer-db.json'), '{"users":[]}');
-    fs.mkdirSync(path.join(tmpRoot, 'public', 'assets', 'aistudio'), { recursive: true });
-    fs.writeFileSync(path.join(tmpRoot, 'public', 'assets', 'aistudio', 'README.md'), 'protected');
-    fs.writeFileSync(path.join(tmpRoot, '.env.local'), 'SECRET=1');
+    const protectedRelPaths = seedProtectedProjectFiles(tmpRoot);
 
     // First clean removes generated outputs cleanly
     const firstRun = cleanGeneratedArtifacts(tmpRoot, CLEAN_TARGETS);
-    assert.deepEqual(firstRun.removed.sort(), ['dev-dist', 'dist', 'server.js']);
+    assert.deepEqual([...firstRun.removed].sort(), ['dev-dist', 'dist', 'server.js']);
     assert.equal(fs.existsSync(path.join(tmpRoot, 'dist')), false);
     assert.equal(fs.existsSync(path.join(tmpRoot, 'dev-dist')), false);
     assert.equal(fs.existsSync(path.join(tmpRoot, 'server.js')), false);
 
-    // Protected directories & user saves remain untouched
-    assert.equal(fs.existsSync(path.join(tmpRoot, 'src', 'App.tsx')), true);
-    assert.equal(fs.existsSync(path.join(tmpRoot, '.data', 'multiplayer-db.json')), true);
-    assert.equal(
-      fs.existsSync(path.join(tmpRoot, 'public', 'assets', 'aistudio', 'README.md')),
-      true
-    );
-    assert.equal(fs.existsSync(path.join(tmpRoot, '.env.local')), true);
+    // All protected files, Firebase configs, player saves, lockfiles, and .git remain intact
+    for (const relPath of protectedRelPaths) {
+      assert.equal(
+        fs.existsSync(path.join(tmpRoot, ...relPath.split('/'))),
+        true,
+        `Protected path must remain intact: ${relPath}`
+      );
+    }
 
     // Repeated clean when paths are already missing succeeds without error
     const secondRun = cleanGeneratedArtifacts(tmpRoot, CLEAN_TARGETS);
     assert.deepEqual(secondRun.removed, []);
-    assert.deepEqual(secondRun.skipped.sort(), ['dev-dist', 'dist', 'server.js']);
+    assert.deepEqual([...secondRun.skipped].sort(), ['dev-dist', 'dist', 'server.js']);
 
-    // Unsafe traversal paths are rejected
+    // Unsafe traversal, current-dir, and absolute paths are rejected
     assert.throws(() => cleanGeneratedArtifacts(tmpRoot, ['../outside']), /unsafe/i);
+    assert.throws(() => cleanGeneratedArtifacts(tmpRoot, ['.']), /outside root/i);
     assert.throws(
       () => cleanGeneratedArtifacts(tmpRoot, [path.resolve(tmpRoot, 'src')]),
       /unsafe/i
@@ -59,55 +90,55 @@ test('Phase 3 clean script removes generated outputs, preserves source/user data
   }
 });
 
-test('Phase 3 clean script resolves repo root regardless of caller cwd and supports repeated npm run clean', () => {
-  const outsideCwd = fs.mkdtempSync(path.join(os.tmpdir(), 'bizemp-outside-cwd-'));
-  const outsideDist = path.join(outsideCwd, 'dist');
-  fs.mkdirSync(outsideDist, { recursive: true });
-  fs.writeFileSync(path.join(outsideDist, 'keep.txt'), 'keep me');
-
-  const repoDist = path.join(REPO_ROOT, 'dist');
-  const distBackupRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bizemp-dist-backup-'));
-  const hadDist = fs.existsSync(repoDist);
-  if (hadDist) {
-    fs.cpSync(repoDist, path.join(distBackupRoot, 'dist'), { recursive: true });
-  }
+test('Phase 3 clean script CLI runs safely in an isolated project copy regardless of caller cwd and never deletes real repo dist/', () => {
+  const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'bizemp-clean-cli-'));
+  const isolatedRepo = path.join(sandbox, 'repo-copy');
+  const outsideCwd = path.join(sandbox, 'outside-cwd');
 
   try {
-    // Running clean.mjs from an unrelated working directory cleans REPO_ROOT, never outsideCwd/dist
-    const scriptPath = path.join(REPO_ROOT, 'scripts', 'clean.mjs');
-    const out = execFileSync(process.execPath, [scriptPath], {
+    // Copy scripts/clean.mjs into an isolated temporary project root so real REPO_ROOT/dist is never deleted
+    fs.mkdirSync(path.join(isolatedRepo, 'scripts'), { recursive: true });
+    fs.copyFileSync(
+      path.join(REPO_ROOT, 'scripts', 'clean.mjs'),
+      path.join(isolatedRepo, 'scripts', 'clean.mjs')
+    );
+
+    fs.mkdirSync(path.join(isolatedRepo, 'dist', 'assets'), { recursive: true });
+    fs.writeFileSync(path.join(isolatedRepo, 'dist', 'index.html'), '<html>tmp dist</html>');
+    fs.mkdirSync(path.join(isolatedRepo, 'dev-dist'), { recursive: true });
+    fs.writeFileSync(path.join(isolatedRepo, 'dev-dist', 'sw.js'), '// tmp sw');
+    fs.writeFileSync(path.join(isolatedRepo, 'server.js'), '// tmp server');
+    const protectedRelPaths = seedProtectedProjectFiles(isolatedRepo);
+
+    fs.mkdirSync(path.join(outsideCwd, 'dist'), { recursive: true });
+    fs.writeFileSync(path.join(outsideCwd, 'dist', 'keep.txt'), 'keep me');
+
+    const isolatedScript = path.join(isolatedRepo, 'scripts', 'clean.mjs');
+    const firstOut = execFileSync(process.execPath, [isolatedScript], {
       cwd: outsideCwd,
       encoding: 'utf8',
     });
-    assert.ok(out.includes('Cleaned:') || out.includes('Nothing to clean'));
-    assert.equal(fs.existsSync(path.join(outsideDist, 'keep.txt')), true);
-    assert.equal(fs.existsSync(repoDist), false);
+    assert.match(firstOut, /Cleaned:/);
+    assert.equal(fs.existsSync(path.join(isolatedRepo, 'dist')), false);
+    assert.equal(fs.existsSync(path.join(isolatedRepo, 'dev-dist')), false);
+    assert.equal(fs.existsSync(path.join(isolatedRepo, 'server.js')), false);
+    assert.equal(fs.existsSync(path.join(outsideCwd, 'dist', 'keep.txt')), true);
 
-    // Repeated npm run clean with missing generated paths exits 0 cleanly and preserves source/assets
-    const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    const npmOut = execFileSync(npmCmd, ['run', 'clean'], {
-      cwd: REPO_ROOT,
+    for (const relPath of protectedRelPaths) {
+      assert.equal(
+        fs.existsSync(path.join(isolatedRepo, ...relPath.split('/'))),
+        true,
+        `Protected path deleted by CLI clean: ${relPath}`
+      );
+    }
+
+    // Repeated execution exits 0 cleanly with idempotent output
+    const secondOut = execFileSync(process.execPath, [isolatedScript], {
+      cwd: outsideCwd,
       encoding: 'utf8',
     });
-    assert.match(npmOut, /Nothing to clean|Cleaned:/);
-    assert.equal(fs.existsSync(path.join(REPO_ROOT, 'src', 'App.tsx')), true);
-    assert.equal(
-      fs.existsSync(
-        path.join(
-          REPO_ROOT,
-          'public',
-          'assets',
-          'aistudio',
-          'Business_Empire_Bug_Audit_Repair_Prompt_dbdf76a3.md'
-        )
-      ),
-      true
-    );
+    assert.match(secondOut, /Nothing to clean/);
   } finally {
-    if (hadDist && fs.existsSync(path.join(distBackupRoot, 'dist'))) {
-      fs.cpSync(path.join(distBackupRoot, 'dist'), repoDist, { recursive: true });
-    }
-    fs.rmSync(outsideCwd, { recursive: true, force: true });
-    fs.rmSync(distBackupRoot, { recursive: true, force: true });
+    fs.rmSync(sandbox, { recursive: true, force: true });
   }
 });

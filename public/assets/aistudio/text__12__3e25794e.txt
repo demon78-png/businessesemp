@@ -1,0 +1,359 @@
+BUSINESS EMPIRE — AUTOMATED TESTING, QUALITY ASSURANCE & RELEASE READINESS MASTER PROMPT
+
+PROJECT
+
+Repository: "demon78-png/businessesemp"
+
+Branch: "main"
+
+Project: Business Empire
+
+Architecture: Existing React + TypeScript + Vite application, Firebase services and multiplayer WebSocket server.
+
+MISSION
+
+Inspect, establish and improve a complete automated testing and quality-assurance system for the existing Business Empire project.
+
+The objective is to make development safer, detect regressions earlier, verify the recent server/cloud-save/cleanup changes, and prepare the existing project for its free itch.io browser and Windows demo.
+
+This is an improvement to the existing project, NOT a rebuild.
+
+NON-NEGOTIABLE PRESERVATION RULES
+
+1. Inspect the latest repository and current main commit before editing.
+2. Never rebuild the application from scratch.
+3. Never replace the existing React, TypeScript or Vite architecture.
+4. Preserve all existing gameplay and economy calculations.
+5. Preserve all existing businesses, upgrades, employees, research, competitors and progression.
+6. Preserve Firebase authentication, cloud saves and Firestore integration.
+7. Preserve multiplayer and WebSocket functionality.
+8. Preserve save compatibility, offline earnings and anti-duplication protections.
+9. Preserve PWA functionality and existing assets.
+10. Do not remove working features to make tests pass.
+11. Do not weaken or delete failing tests simply to obtain a green result.
+12. Do not expose Firebase credentials, private keys or environment secrets.
+13. Do not publish or deploy the project.
+14. Create a rollback point before significant modifications.
+15. Work in separate phases and STOP for approval after each phase.
+
+PHASE 0 — REPOSITORY AUDIT (READ ONLY)
+
+Inspect:
+
+- package.json
+- Lockfiles
+- TypeScript configuration
+- Vite configuration
+- Existing Vitest configuration
+- Existing test files
+- GitHub Actions workflows
+- Playwright configuration
+- Server runtime and startup logic
+- Cloud-save fingerprint implementation
+- Cleanup script
+- Firebase configuration
+- Multiplayer services
+- PWA configuration
+- Existing browser audit scripts
+
+Identify:
+
+- Existing test frameworks and versions.
+- Missing dependencies.
+- Existing test coverage.
+- Broken or missing scripts.
+- Tests that are not discovered.
+- Browser automation gaps.
+- Windows compatibility problems.
+- CI configuration problems.
+
+Produce a report classifying each finding as CONFIRMED, POTENTIAL, NOT A BUG or ALREADY FIXED.
+
+STOP and request approval before implementing changes.
+
+PHASE 1 — AUTOMATED TEST INFRASTRUCTURE
+
+After approval:
+
+Inspect the current testing dependencies before installing anything.
+
+Establish or repair Vitest using versions compatible with the existing Vite and TypeScript configuration.
+
+Add or repair appropriate package scripts:
+
+- npm run test
+- npm run test:watch
+- npm run test:coverage
+- npm run typecheck
+- npm run lint
+- npm run build
+- npm run clean
+
+Use the repository's actual package manager and lockfile.
+
+Do not create duplicate configurations or unnecessary dependencies.
+
+Requirements:
+
+- Test discovery must include existing test files.
+- Tests must execute in a predictable environment.
+- Coverage must identify untested critical modules.
+- Test output must clearly report failures.
+- Type checking must not silently skip errors.
+- Existing tests must remain intact.
+
+If a command cannot be established because of missing infrastructure, document the blocker.
+
+STOP for approval.
+
+PHASE 2 — CLOUD SAVE REGRESSION TESTS
+
+Inspect the actual GameState schema and canonical fingerprint implementation.
+
+Verify that meaningful persistent state is represented.
+
+Test changes to:
+
+- Cash and lifetime earnings.
+- Business ownership and shutdown state.
+- Business levels and expansion.
+- Individual business upgrades.
+- Assigned staff.
+- Managers.
+- Finance balances.
+- Investments and dividends.
+- Loans and repayments.
+- Employees and compensation policies.
+- Global markets and branches.
+- Research progress.
+- Progression and achievements.
+- Competitor state and acquisitions.
+- Prestige and offline claim state.
+
+Also test:
+
+- Stable results when object keys are reordered.
+- Different persistent states produce different fingerprints.
+- Identical persistent states produce identical fingerprints.
+- Transient UI state does not affect fingerprints.
+- Invalid or malformed values are handled safely.
+- Existing save compatibility remains intact.
+
+Do not modify the save format without proving it is necessary.
+
+STOP for approval.
+
+PHASE 3 — SERVER AND WINDOWS REGRESSION TESTS
+
+Server
+
+Test:
+
+- Successful production startup with a valid build.
+- Clear failure when required production assets are missing.
+- No accidental Vite development middleware in production.
+- Static asset delivery.
+- SPA fallback routing.
+- API endpoint responses.
+- WebSocket startup and connection handling.
+- Correct cleanup of server resources.
+
+Use temporary test fixtures and mock dependencies where appropriate.
+
+Windows cleanup
+
+Inspect the new cleanup script.
+
+Test it inside isolated temporary directories.
+
+Verify it removes only generated outputs.
+
+Protect:
+
+- src/
+- public/
+- public/assets/
+- .env and .env.local
+- Firebase configuration.
+- Player saves.
+- Source files.
+- Lockfiles.
+- Git metadata.
+
+Verify cleanup works with Windows-compatible Node.js filesystem operations.
+
+Do not delete the real development build directory during tests.
+
+STOP for approval.
+
+PHASE 4 — PLAYWRIGHT BROWSER AUTOMATION
+
+Inspect the existing browser automation setup.
+
+If Playwright is already installed, improve the existing setup rather than creating another.
+
+Otherwise, establish a compatible Playwright configuration.
+
+Create reusable smoke tests.
+
+Desktop tests
+
+Test at:
+
+- 1366 × 768
+- 1440 × 900
+- 1920 × 1080
+
+Verify:
+
+- Application loads.
+- Sidebar navigation works.
+- Main content scrolls independently.
+- All primary tabs render.
+- Charts load.
+- Dialogs open and close.
+- No major horizontal overflow.
+- No uncaught application errors.
+
+Mobile tests
+
+Test at:
+
+- 360 × 800
+- 390 × 844
+- 430 × 932
+
+Verify:
+
+- Mobile navigation works.
+- Navigation drawers open and close.
+- Sub-tabs work.
+- Charts remain usable.
+- Dialogs fit the screen.
+- No unwanted horizontal scrolling.
+- Touch interactions work.
+
+Gameplay tests
+
+Verify:
+
+- Buying a business.
+- Selecting purchase quantities.
+- Hold to Buy quick press and hold.
+- Releasing the purchase control stops repetition.
+- Insufficient funds prevent purchases.
+- Upgrades work.
+- Save/load preserves state.
+- Finance panels render.
+- Competition panels render.
+- Settings remain functional.
+
+Never use tests that destroy actual user saves or connected production data.
+
+Use isolated test accounts, mock services or test fixtures.
+
+STOP for approval.
+
+PHASE 5 — GITHUB ACTIONS CONTINUOUS INTEGRATION
+
+Inspect existing workflows before changing them.
+
+Establish or repair a CI workflow that runs on:
+
+- Pull requests.
+- Pushes to main.
+- Relevant development branches.
+
+The workflow should:
+
+1. Install dependencies using the committed lockfile.
+2. Run type checking.
+3. Run linting.
+4. Run automated tests.
+5. Generate coverage where practical.
+6. Build the production browser application.
+7. Run Playwright smoke tests where the environment supports them.
+
+Use caching appropriately.
+
+Do not expose secrets in workflow logs.
+
+If Firebase integration tests require secrets, separate them from ordinary pull-request tests and provide a safe mock-based alternative.
+
+Report each workflow result accurately.
+
+STOP for approval.
+
+PHASE 6 — ITCH.IO DEMO RELEASE VALIDATION
+
+The intended release is:
+
+- Free demo.
+- Browser version.
+- Downloadable Windows version.
+
+Inspect the existing build and packaging configuration.
+
+Browser validation:
+
+- Confirm production build output.
+- Verify index.html and generated assets.
+- Check asset paths and routing.
+- Check refresh behavior.
+- Check browser console errors.
+- Check responsive layout.
+- Verify Firebase configuration is safe for public distribution.
+- Verify multiplayer endpoints are configured correctly.
+
+Windows validation:
+
+- Verify packaging configuration.
+- Verify startup instructions.
+- Verify required runtime dependencies.
+- Verify saves are stored safely.
+- Verify the packaged application does not expose private secrets.
+
+Do not invent a Windows executable if the project has not been packaged.
+
+Do not claim browser or Windows testing succeeded unless it was actually performed.
+
+STOP before publishing or deployment.
+
+PHASE 7 — FINAL REPORT
+
+Provide:
+
+1. Repository commit reviewed.
+2. Files changed.
+3. Testing infrastructure established.
+4. New automated tests.
+5. Test commands.
+6. Actual test results.
+7. Typecheck result.
+8. Lint result.
+9. Production build result.
+10. Browser automation result.
+11. GitHub Actions result.
+12. Remaining known issues.
+13. itch.io demo readiness assessment.
+
+Classify every result:
+
+- PASSED
+- FAILED
+- BLOCKED
+- NOT RUN
+
+Never report an unexecuted test as passed.
+
+FINAL INSTRUCTION
+
+Work incrementally.
+
+Begin with PHASE 0 only.
+
+Do not modify files during the initial audit.
+
+Wait for explicit user approval before moving to PHASE 1.
+
+Preserve the complete existing Business Empire project and all working functionality.

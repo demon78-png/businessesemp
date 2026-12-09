@@ -108,7 +108,7 @@ try {
   dbInstance = initializeFirestore(
     firebaseApp,
     {
-      experimentalForceLongPolling: true,
+      experimentalAutoDetectLongPolling: true,
       ignoreUndefinedProperties: true,
     },
     firebaseDatabaseId

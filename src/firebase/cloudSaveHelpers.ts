@@ -84,16 +84,24 @@ export function clampBound(num: number, max: number): number {
 }
 
 export function buildCloudSaveSummary(state: GameState): CloudSaveSummary {
-  const totalUnits = Object.values(state.businesses).reduce(
-    (sum, b) => sum + (Number.isFinite(b.owned) ? b.owned : 0),
+  const safeState = sanitizeState(
+    state,
+    typeof state?.lastSavedAt === 'number' && Number.isFinite(state.lastSavedAt)
+      ? state.lastSavedAt
+      : 0
+  );
+  const totalUnits = Object.values(safeState.businesses).reduce(
+    (sum, b) => sum + (b && Number.isFinite(b.owned) ? b.owned : 0),
     0
   );
   const safeTotalUnits = Number.isFinite(totalUnits) ? Math.floor(totalUnits) : 0;
-  const safePrestige = Number.isFinite(state.prestigePoints) ? Math.floor(state.prestigePoints) : 0;
+  const safePrestige = Number.isFinite(safeState.prestigePoints)
+    ? Math.floor(safeState.prestigePoints)
+    : 0;
   return {
-    cash: clampBound(state.cash, 1e18),
-    netWorth: clampBound(calculateNetWorth(state), 1e18),
-    incomePerSec: clampBound(calculateTotalIncomePerSec(state), 1e15),
+    cash: clampBound(safeState.cash, 1e18),
+    netWorth: clampBound(calculateNetWorth(safeState), 1e18),
+    incomePerSec: clampBound(calculateTotalIncomePerSec(safeState), 1e15),
     totalBusinessesOwned: Math.min(10_000_000, Math.max(0, safeTotalUnits)),
     prestigePoints: Math.min(10_000_000, Math.max(0, safePrestige)),
   };

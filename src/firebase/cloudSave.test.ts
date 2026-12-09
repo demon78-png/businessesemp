@@ -2,20 +2,39 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ALL_BUSINESSES } from '../game/catalog.ts';
+import { ALL_BUSINESSES, ORIGINAL_MANAGERS, PRESTIGE_THRESHOLD } from '../game/catalog.ts';
 import {
+  acquireRivalConglomerate,
+  acquireStrategicTarget,
+  assignBusinessStaff,
   assignEmployeeToBusiness,
   buyBusiness,
   buyBusinessPathUpgrade,
   buyInvestment,
   buyUpgrade,
+  claimAchievement,
+  claimObjective,
+  claimOfflineEarnings,
   createInitialState,
+  depositToBank,
+  expandBusiness,
   hireEmployee,
+  hireManager,
+  openMarketBranch,
   performClick,
+  performPrestige,
+  repayLoan,
+  researchTechnology,
+  setCompensationPolicy,
   setPlayerPricingStance,
   takeLoan,
   toggleBusinessShutdown,
+  unlockCountryMarket,
+  upgradeBusinessLevel,
+  upgradeMarketBranch,
 } from '../game/engine.ts';
+import { COUNTRY_MARKETS } from '../game/globalCatalog.ts';
+import { migrateLegacySaveV1 } from '../game/storage.ts';
 import {
   assessCloudSaveSync,
   buildCloudSavePayload,
@@ -483,5 +502,220 @@ test('computeCloudSyncFingerprint tracks global markets, research, mastery tiers
   };
   assert.equal(computeCloudSyncFingerprint(nonFiniteAndNegZero), baseFp);
 });
+
+test('Phase 2: fingerprint tracks every remaining persistent GameState subsystem (lifetime earnings, levels/expansion, staff, managers, bank, dividends, full loan payoff, HR policy, branches, achievements/objectives, prestige, offline)', () => {
+  const t0 = 1_700_000_000_000;
+  let base = {
+    ...createInitialState(t0),
+    cash: 1_000_000_000,
+    runEarnings: 1_000_000_000,
+    lifetimeEarnings: 1_000_000_000,
+    totalClicks: 100,
+    research: {
+      researchPoints: 500,
+      totalResearchPointsEarned: 500,
+      unlockedNodes: {},
+    },
+  };
+  base = buyBusiness(base, 'lemonade', 10, t0 + 10).state;
+  const fp = (s: typeof base) => computeCloudSyncFingerprint(s);
+
+  // 1. Lifetime earnings only change
+  const lifetimeChanged = { ...base, lifetimeEarnings: base.lifetimeEarnings + 5000 };
+  assert.notEqual(fp(lifetimeChanged), fp(base));
+
+  // 2. Business level and expansion
+  const leveled = upgradeBusinessLevel(base, 'lemonade', t0 + 20);
+  assert.equal(leveled.ok, true);
+  assert.notEqual(fp(leveled.state), fp(base));
+
+  const expanded = expandBusiness(leveled.state, 'lemonade', t0 + 30);
+  assert.equal(expanded.ok, true);
+  assert.notEqual(fp(expanded.state), fp(leveled.state));
+
+  // 3. Assigned business staff
+  const staffed = assignBusinessStaff(base, 'lemonade', 1, t0 + 40);
+  assert.equal(staffed.ok, true);
+  assert.notEqual(fp(staffed.state), fp(base));
+
+  // 4. Hired managers
+  const lemonadeManager = ORIGINAL_MANAGERS.find((m) => m.businessId === 'lemonade')!;
+  const managed = hireManager(base, lemonadeManager.id, t0 + 50);
+  assert.equal(managed.ok, true);
+  assert.notEqual(fp(managed.state), fp(base));
+
+  // 5. Finance bank balance & interest/tax metrics
+  const deposited = depositToBank(base, 50_000, t0 + 60);
+  assert.equal(deposited.ok, true);
+  assert.notEqual(fp(deposited.state), fp(base));
+  const interestEarned = {
+    ...deposited.state,
+    finance: {
+      ...deposited.state.finance,
+      totalInterestEarned: deposited.state.finance.totalInterestEarned + 125,
+    },
+  };
+  assert.notEqual(fp(interestEarned), fp(deposited.state));
+
+  // 6. Investments & dividends
+  const invested = buyInvestment(base, 'treasury_notes', 4, t0 + 70);
+  assert.equal(invested.ok, true);
+  const dividendPaid = {
+    ...invested.state,
+    finance: {
+      ...invested.state.finance,
+      totalDividendsReceived: invested.state.finance.totalDividendsReceived + 45,
+      investments: {
+        ...invested.state.finance.investments,
+        treasury_notes: {
+          ...invested.state.finance.investments.treasury_notes,
+          totalDividendsEarned:
+            invested.state.finance.investments.treasury_notes.totalDividendsEarned + 45,
+        },
+      },
+    },
+  };
+  assert.notEqual(fp(dividendPaid), fp(invested.state));
+
+  // 7. Full loan payoff removes loan & differs from active loan
+  const withLoan = takeLoan(base, 'loan_working_capital', 5000, t0 + 80);
+  assert.equal(withLoan.ok, true);
+  const loanId = withLoan.state.finance.loans[0]!.id;
+  const repaidFull = repayLoan(withLoan.state, loanId, true, t0 + 90);
+  assert.equal(repaidFull.ok, true);
+  assert.equal(repaidFull.state.finance.loans.length, 0);
+  assert.notEqual(fp(repaidFull.state), fp(withLoan.state));
+
+  // 8. HR compensation policy
+  const generousPolicy = setCompensationPolicy(base, 'generous');
+  const leanPolicy = setCompensationPolicy(base, 'lean');
+  assert.equal(generousPolicy.ok, true);
+  assert.equal(leanPolicy.ok, true);
+  assert.notEqual(fp(generousPolicy.state), fp(base));
+  assert.notEqual(fp(generousPolicy.state), fp(leanPolicy.state));
+
+  // 9. Global market unlock + branch open + branch upgrade
+  const unlockedMarket = COUNTRY_MARKETS.find((m) => !base.global.markets[m.id]?.unlocked)!;
+  const marketRes = unlockCountryMarket(base, unlockedMarket.id, t0 + 100);
+  assert.equal(marketRes.ok, true);
+  assert.notEqual(fp(marketRes.state), fp(base));
+
+  const branchOpened = openMarketBranch(marketRes.state, unlockedMarket.id, 'lemonade', t0 + 110);
+  assert.equal(branchOpened.ok, true);
+  assert.notEqual(fp(branchOpened.state), fp(marketRes.state));
+
+  const branchId = branchOpened.state.global.branches[0]!.id;
+  const branchUpgraded = upgradeMarketBranch(branchOpened.state, branchId, t0 + 120);
+  assert.equal(branchUpgraded.ok, true);
+  assert.notEqual(fp(branchUpgraded.state), fp(branchOpened.state));
+
+  // 10. Research technology unlock
+  const researched = researchTechnology(base, 'auto_1', t0 + 130);
+  assert.equal(researched.ok, true);
+  assert.notEqual(fp(researched.state), fp(base));
+
+  // 11. Achievements & objectives
+  const achRes = claimAchievement(base, 'ach_clicks_50', t0 + 140);
+  assert.equal(achRes.ok, true);
+  assert.notEqual(fp(achRes.state), fp(base));
+
+  const objRes = claimObjective(base, 'mis_first_units', t0 + 150);
+  assert.equal(objRes.ok, true);
+  assert.notEqual(fp(objRes.state), fp(base));
+
+  // 12. Competitor strategic M&A target & rival buyout
+  const maTarget = acquireStrategicTarget(base, 'ma_northstar_freight', t0 + 160);
+  assert.equal(maTarget.ok, true);
+  assert.notEqual(fp(maTarget.state), fp(base));
+
+  const wealthyForRival = {
+    ...base,
+    cash: 1e15,
+    lifetimeEarnings: 1e15,
+  };
+  const rivalId = wealthyForRival.competitors.rivals[0]!.id;
+  const rivalBought = acquireRivalConglomerate(wealthyForRival, rivalId, t0 + 170);
+  assert.equal(rivalBought.ok, true);
+  assert.notEqual(fp(rivalBought.state), fp(wealthyForRival));
+
+  // 13. Prestige & offline claim state
+  const prestigeReady = {
+    ...base,
+    runEarnings: PRESTIGE_THRESHOLD * 4,
+    lifetimeEarnings: PRESTIGE_THRESHOLD * 4,
+  };
+  const prestiged = performPrestige(prestigeReady, t0 + 180);
+  assert.equal(prestiged.ok, true);
+  assert.notEqual(fp(prestiged.state), fp(prestigeReady));
+
+  const offlineClaimed = claimOfflineEarnings(base, 2500, t0 + 190);
+  assert.notEqual(fp(offlineClaimed), fp(base));
+});
+
+test('Phase 2: malformed state resilience and legacy v1 save compatibility preserve cloud sync integrity', () => {
+  const t0 = 1_700_000_000_000;
+
+  // Malformed nested fields should normalize cleanly without throwing or returning invalid fingerprints
+  const base = createInitialState(t0);
+  const malformed = {
+    ...base,
+    cash: -500,
+    lifetimeEarnings: Number.NEGATIVE_INFINITY,
+    businesses: {
+      ...base.businesses,
+      lemonade: null,
+    },
+    finance: {
+      ...base.finance,
+      loans: 'corrupt-loans',
+      investments: { bad: 'not-an-object' },
+    },
+    hr: {
+      ...base.hr,
+      employees: [null, 42],
+      policy: 'invalid_policy',
+    },
+  } as unknown as typeof base;
+
+  const fpMalformed = computeCloudSyncFingerprint(malformed);
+  assert.match(fpMalformed, /^v2:[0-9a-f]{64}$/);
+  assert.doesNotThrow(() => buildCloudSaveSummary(malformed));
+
+  // Legacy v1 save migration -> sanitize -> cloud payload -> validate roundtrip
+  const legacyV1Raw = {
+    cash: 45_000,
+    totalEarned: 120_000,
+    totalClicks: 75,
+    lastSaved: t0,
+    businesses: [
+      { id: 'lemonade', owned: 12, level: 2 },
+      { id: 'newspaper', owned: 4, level: 1 },
+    ],
+    upgrades: { click_ergonomic: true },
+    managers: { mgr_lemonade: true },
+  };
+  const migrated = migrateLegacySaveV1(legacyV1Raw, t0 + 1000);
+  assert.ok(migrated);
+  assert.equal(migrated.version, 2);
+  assert.equal(migrated.businesses.lemonade.owned, 12);
+  assert.equal(migrated.businesses.newspaper.owned, 4);
+  assert.equal(migrated.upgrades.click_ergonomic, true);
+  assert.equal(migrated.managers.mgr_lemonade, true);
+
+  const cloudPayload = buildCloudSavePayload({
+    ownerId: 'uid_legacy_migrator',
+    state: migrated,
+    nextRevision: 1,
+    clientSavedAt: t0 + 2000,
+  });
+  const validated = parseAndValidateCloudSave(cloudPayload, t0 + 2500);
+  assert.ok(validated);
+  assert.equal(
+    computeCloudSyncFingerprint(validated.state),
+    computeCloudSyncFingerprint(migrated)
+  );
+  assert.equal(assessCloudSaveSync(migrated, validated, 1), 'in_sync');
+});
+
 
 
